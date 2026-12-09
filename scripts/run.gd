@@ -1,7 +1,7 @@
 class_name Run
 extends RefCounted
-## One run: gold, lives, the stage, the shop, your rack, your board and the
-## enemy's board. All numbers are placeholders.
+## One run: gold, lives, the stage, the shop, your rack, your board, and the
+## rival building its own board alongside you. All numbers are placeholders.
 
 const START_GOLD := 10
 const LIVES := 3
@@ -19,7 +19,8 @@ var stage := 1
 var board := Board.new()
 var rack: Array[String] = []
 var shop: Array[String] = []  # "" = bought
-var enemy: Board
+var rival: Rival
+var enemy: Board  # what the rival brings to the next fight
 var grown := 0
 var rng := RandomNumberGenerator.new()
 
@@ -30,7 +31,9 @@ func _init(seed_value := -1) -> void:
 	else:
 		rng.randomize()
 	restock()
-	enemy = wave(stage)
+	rival = Rival.new(seed_value)
+	rival.turn()
+	enemy = rival.board
 
 
 func restock() -> void:
@@ -89,43 +92,8 @@ func grow(column: bool) -> bool:
 	return true
 
 
-## The enemy's board for a stage: real words, crossing where they can, bought
-## with a budget that grows each stage. Its front is its left-hand column.
-func wave(n: int) -> Board:
-	var size := mini(Board.MAX_SIZE, 5 + (n - 1) / 3)
-	var b := Board.new(size, size)
-	var budget := 6 + n * 5
-	for tries in 300:
-		var w := Letters.random_word(rng.randi_range(2, mini(size, 2 + n)), rng)
-		var across := rng.randf() < 0.6
-		var at := Vector2i(rng.randi() % (size - (w.length() - 1 if across else 0)),
-			rng.randi() % (size - (0 if across else w.length() - 1)))
-		var trial := b.copy()
-		var cost := 0
-		var ok := true
-		for i in w.length():
-			var p := at + (Vector2i(i, 0) if across else Vector2i(0, i))
-			if trial.cells.has(p):
-				ok = ok and trial.cells[p] == w[i]
-			else:
-				trial.cells[p] = w[i]
-				cost += Letters.price(w[i])
-		if not ok or cost == 0 or cost > budget:
-			continue
-		# Every run of letters it makes has to be a word.
-		var letters_in_words := {}
-		for word in trial.words():
-			for p in word["cells"]:
-				letters_in_words[p] = true
-		if letters_in_words.size() != trial.cells.size() or not _clean(trial):
-			continue
-		b = trial
-		budget -= cost
-	return b
-
-
 ## No run of two or more letters that isn't a word.
-static func _clean(b: Board) -> bool:
+static func clean(b: Board) -> bool:
 	for across in [true, false]:
 		for a in (b.rows if across else b.cols):
 			var run := ""
@@ -150,7 +118,9 @@ func result(won: bool) -> void:
 		lives -= 1
 		gold += LOSE_GOLD
 	restock()
-	enemy = wave(stage)
+	rival.result(not won)
+	rival.turn()
+	enemy = rival.board
 
 
 func over() -> bool:

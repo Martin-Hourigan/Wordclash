@@ -38,6 +38,7 @@ const MIN_LEN := 2
 
 static var _words := {}
 static var _by_len := {}
+static var _entries := []  # [word, mask of its letters]
 
 
 ## Damage multiplier for a word of n letters.
@@ -82,6 +83,23 @@ static func random_word(n: int, rng: RandomNumberGenerator) -> String:
 	_load()
 	var list: Array = _by_len[n]
 	return list[rng.randi() % list.size()]
+
+
+## Which letters a string has, one bit each.
+static func mask_of(w: String) -> int:
+	var m := 0
+	for i in w.length():
+		m |= 1 << (w.unicode_at(i) - 65)
+	return m
+
+
+## Every word with its letter mask, for finding words a rack can make.
+static func entries() -> Array:
+	if _entries.is_empty():
+		_load()
+		for w in _words:
+			_entries.append([w, mask_of(w)])
+	return _entries
 
 
 ## A random letter, as often as it's in the bag.

@@ -54,23 +54,35 @@ func _initialize() -> void:
 	check(run.board.cells.is_empty(), "deleting it")
 	run.gold = 100
 	check(run.grow(false) and run.board.rows == 6 and run.grow_cost() > Run.GROW, "buying a row costs more each time")
-	# The enemy is made of real words.
-	for i in 6:
-		var e := Run.new(i).wave(1 + i)
+	# The rival buys letters and spells real words, more of them as it goes.
+	for i in 4:
+		var rv := Rival.new(i)
+		var sizes := []
+		for round_no in 5:
+			rv.turn()
+			rv.result(round_no % 2 == 0)
+			sizes.append(rv.board.cells.size())
 		var in_words := {}
-		for w in e.words():
+		for w in rv.board.words():
 			for p in w["cells"]:
 				in_words[p] = true
-		check(not e.cells.is_empty() and in_words.size() == e.cells.size(), "enemy board %d is all words" % i, str(e.cells))
+		check(sizes[0] > 0 and sizes[4] > sizes[0], "rival %d builds up" % i, str(sizes))
+		check(in_words.size() == rv.board.cells.size(), "rival %d's letters are all in words" % i, str(rv.board.cells))
+		check(rv.rack.size() <= Run.RACK and rv.gold >= 0, "rival %d plays by the shop's rules" % i)
+	var t0 := Time.get_ticks_msec()
+	Rival.new(9).turn()
+	print("a rival turn: %d ms" % (Time.get_ticks_msec() - t0))
 	# Fights end, both ways.
 	var big := Fight.new(_board("SWORD/O..../WAKE./....."), _board("AT"), 3)
 	check(big.play_out() == 0, "a full board beats AT", str(big.winner))
 	var small := Fight.new(_board("AT"), _board("SWORD/O..../WAKE./....."), 3)
 	check(small.play_out() == 1, "AT loses to a full board", str(small.winner))
-	for i in 5:
+	for i in 3:
 		var r := Run.new(i)
-		var f := Fight.new(r.wave(4), r.wave(4), i)
-		check(f.play_out() >= 0 and f.t <= Fight.LIMIT + 0.1, "stage-4 boards finish in time", str(f.t))
+		for k in 4:
+			r.result(true)
+		var f := Fight.new(r.enemy, r.enemy, i)
+		check(f.play_out() >= 0 and f.t <= Fight.LIMIT + 0.1, "stage-5 boards finish in time", str(f.t))
 	for i in Run.LIVES:
 		run.result(false)
 	check(run.over(), "three losses end the run")

@@ -31,10 +31,16 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Your front is your right-hand column; a new column goes on at the back (left). Rows add at the
   bottom. First one costs 5, +2 each after.
 - Fight ends when a board's health or letters run out, or after 90 s (more health left wins).
-- Enemy: real words crossing on a board that grows a size every 3 stages.
+- Enemy (Martin: "simulate them buying letters from a store and attempting to arrange words"):
+  a rival with the same gold as you (10 to start, +10 win / +8 loss), its own shop of 6 and a rack
+  of 7, starting from an empty 5x5 board. Each round it shops twice (vowels first when short,
+  then cheaper letters), places up to 4 words a time, the best-hitting word it can make, across
+  from its front column or crossing its own letters (it may borrow one board letter). It buys a
+  column or row once its board is half full. It keeps its board between fights.
 - Word list: ENABLE (public domain), 2-9 letters.
 
 ## Open
+- Odd short words (MI, AAS) are allowed; Martin is fine with it since short words are weak.
 - Deleting gives no gold back. Should it?
 - Which letter shapes do what, and whether round/loop/long/sharp are the right groups.
 - Special circumstances that allow rearranging.

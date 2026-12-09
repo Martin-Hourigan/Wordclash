@@ -1,0 +1,172 @@
+class_name Rival
+extends RefCounted
+## The enemy, playing the way you do: the same gold, its own shop and rack,
+## and a board that starts empty. Each round it buys letters and places the
+## best word it can make, across or down, crossing its own letters if that
+## helps. Its front is its left-hand column, so its words start there.
+
+const MOST_WORDS := 4  # words it places in one round at most
+
+var gold := Run.START_GOLD
+var rack: Array[String] = []
+var board := Board.new()
+var grown := 0
+var rng := RandomNumberGenerator.new()
+
+
+func _init(seed_value := -1) -> void:
+	if seed_value >= 0:
+		rng.seed = seed_value + 7919
+	else:
+		rng.randomize()
+
+
+## One round of shopping and spelling.
+func turn() -> void:
+	for pass_no in 2:
+		_shop()
+		for i in MOST_WORDS:
+			if not _place_best():
+				break
+	# Out of room: a bigger board, if it can afford one.
+	if board.cells.size() >= board.cols * board.rows / 2 and gold >= Run.GROW + Run.GROW_STEP * grown:
+		var column := board.rows > board.cols
+		var cost := Run.GROW + Run.GROW_STEP * grown
+		if _grow(column):
+			gold -= cost
+			grown += 1
+
+
+func result(won: bool) -> void:
+	gold += Run.WIN_GOLD if won else Run.LOSE_GOLD
+
+
+## Its front column is column 0, so a new column goes on at the right.
+func _grow(column: bool) -> bool:
+	if column:
+		if board.cols >= Board.MAX_SIZE:
+			return false
+		board.cols += 1
+		return true
+	if board.rows >= Board.MAX_SIZE:
+		return false
+	board.rows += 1
+	return true
+
+
+## Buys from a fresh shop: vowels first if it's short of them, then the cheaper
+## letters.
+func _shop() -> void:
+	var shop: Array[String] = []
+	for i in Run.SHOP_SIZE:
+		shop.append(Letters.draw(rng))
+	var vowels := 0
+	for l in rack:
+		if l in "AEIOU":
+			vowels += 1
+	shop.sort_custom(func(a, b):
+		var va: bool = a in "AEIOU" and vowels < 2
+		var vb: bool = b in "AEIOU" and vowels < 2
+		if va != vb:
+			return va
+		return Letters.price(a) < Letters.price(b))
+	for l in shop:
+		if rack.size() >= Run.RACK:
+			break
+		if gold >= Letters.price(l):
+			gold -= Letters.price(l)
+			rack.append(l)
+			if l in "AEIOU":
+				vowels += 1
+
+
+func _counts(letters: String) -> PackedInt32Array:
+	var c := PackedInt32Array()
+	c.resize(26)
+	for i in letters.length():
+		c[letters.unicode_at(i) - 65] += 1
+	return c
+
+
+## Finds the best word it can place and places it. False if there's none.
+func _place_best() -> bool:
+	if rack.is_empty():
+		return false
+	var have := _counts("".join(PackedStringArray(rack)))
+	var rack_mask := Letters.mask_of("".join(PackedStringArray(rack)))
+	var on_board := Letters.mask_of("".join(PackedStringArray(board.cells.values())))
+	var longest := maxi(board.cols, board.rows)
+	var found := []
+	for e in Letters.entries():
+		var w: String = e[0]
+		if w.length() > longest or w.length() > rack.size() + 1:
+			continue
+		var extra: int = e[1] & ~rack_mask
+		if extra != 0 and (extra & (extra - 1) != 0 or extra & on_board == 0):
+			continue
+		# At most one letter short, to be borrowed from the board.
+		var need := _counts(w)
+		var short := 0
+		for i in 26:
+			short += maxi(0, need[i] - have[i])
+		if short > 1:
+			continue
+		var score := 0.0
+		for l in w:
+			score += Letters.hit(l)
+		found.append([score * Letters.length_bonus(w.length()), w, short])
+	found.sort_custom(func(a, b): return a[0] > b[0])
+	for f in found.slice(0, 60):
+		if _try(f[1]):
+			return true
+	return false
+
+
+## Tries every spot for a word: through each of its own letters it shares,
+## or fresh from the front column. Takes the first spot that works.
+func _try(w: String) -> bool:
+	var spots := []
+	for p in board.cells:
+		for i in w.length():
+			if w[i] == board.cells[p]:
+				spots.append([p - Vector2i(i, 0), true])
+				spots.append([p - Vector2i(0, i), false])
+	var rows := range(board.rows)
+	rows.shuffle()
+	for y in rows:
+		spots.append([Vector2i(0, y), true])
+	for x in mini(2, board.cols):
+		for y in board.rows:
+			spots.append([Vector2i(x, y), false])
+	for s in spots:
+		if _fits(w, s[0], s[1]):
+			return true
+	return false
+
+
+func _fits(w: String, at: Vector2i, across: bool) -> bool:
+	var trial := board.copy()
+	var used: Array[String] = []
+	for i in w.length():
+		var p := at + (Vector2i(i, 0) if across else Vector2i(0, i))
+		if not trial.inside(p):
+			return false
+		if trial.cells.has(p):
+			if trial.cells[p] != w[i]:
+				return false
+		else:
+			trial.cells[p] = w[i]
+			used.append(w[i])
+	if used.is_empty():
+		return false
+	var left := rack.duplicate()
+	for l in used:
+		var k := left.find(l)
+		if k < 0:
+			return false
+		left.remove_at(k)
+	if not Run.clean(trial):
+		return false
+	board = trial
+	rack = left
+	return true

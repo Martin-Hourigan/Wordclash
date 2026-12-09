@@ -52,8 +52,9 @@ func _ready() -> void:
 		seed_value = int(flags["seed"])
 	run = Run.new(seed_value)
 	if flags.has("stage"):
-		run.stage = int(flags["stage"])
-		run.enemy = run.wave(run.stage)
+		# The rival plays the rounds up to that stage.
+		for i in int(flags["stage"]) - 1:
+			run.result(true)
 	if flags.has("march") and not flags.has("board"):
 		flags["board"] = "SWORD/O..../WAKE"
 	if flags.has("board"):
