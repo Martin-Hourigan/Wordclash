@@ -16,18 +16,20 @@ const BAG := {
 	"K": 1, "L": 4, "M": 2, "N": 6, "O": 8, "P": 2, "Q": 1, "R": 6, "S": 5, "T": 6,
 	"U": 4, "V": 2, "W": 2, "X": 1, "Y": 2, "Z": 1,
 }
-## By the shape of the capital letter.
+## By the shape of the capital letter, for the rarer letters; the common ones
+## are plain (damage only).
 ## sharp (pointed): hits twice as hard.
 ## long (straight strokes): freezes one of the other side's words for a moment.
 ## round: shields your board.
 ## loop (a loop on a stem): heals your board.
 ## Q: its word strikes twice as often.
 const SHAPE := {
-	"A": "sharp", "K": "sharp", "M": "sharp", "N": "sharp", "V": "sharp",
-	"W": "sharp", "X": "sharp", "Y": "sharp", "Z": "sharp",
-	"E": "long", "F": "long", "H": "long", "I": "long", "J": "long", "L": "long", "T": "long",
-	"C": "round", "G": "round", "O": "round", "S": "round", "U": "round",
-	"B": "loop", "D": "loop", "P": "loop", "R": "loop",
+	"A": "plain", "E": "plain", "I": "plain", "O": "plain", "U": "plain",
+	"L": "plain", "N": "plain", "R": "plain", "S": "plain", "T": "plain",
+	"K": "sharp", "M": "sharp", "V": "sharp", "W": "sharp", "X": "sharp", "Y": "sharp", "Z": "sharp",
+	"F": "long", "H": "long", "J": "long",
+	"C": "round", "G": "round",
+	"B": "loop", "D": "loop", "P": "loop",
 	"Q": "q",
 }
 const FREEZE := 0.75  # seconds a long letter holds up an enemy word, each strike

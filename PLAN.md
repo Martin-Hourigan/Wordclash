@@ -23,10 +23,11 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: "just have the words deal damage to the opponent ... if there are ones that stun or
   freeze, they do affect the words, but otherwise it's just direct damage." Letters have no health.
 - Board health 60. Shapes (my guesses), counted only for letters whose longest word it is:
-  - sharp A K M N V W X Y Z: hits twice as hard
-  - long E F H I J L T: freezes a random enemy word 0.75 s per letter (its timer stops)
-  - round C G O S U: +2 shield per letter each strike (shield soaks damage first, max 20)
-  - loop B D P R: heals your board 1.5 per letter each strike
+  - plain A E I O U L N R S T: damage only (common letters; Martin asked why freeze had so many)
+  - sharp K M V W X Y Z: hits twice as hard
+  - long F H J: freezes a random enemy word 0.75 s per letter (its timer stops)
+  - round C G: +2 shield per letter each strike (shield soaks damage first, max 20)
+  - loop B D P: heals your board 1.5 per letter each strike
   - Q: its word strikes twice as often
 - Letters in no word (alone, or a run that isn't a word): half their tier as plain damage, no shape.
 - A new column goes on at the left. Rows add at the

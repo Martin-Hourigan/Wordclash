@@ -18,7 +18,7 @@ const PICK := Color("#e0a33c")
 const THEIRS := Color("#d0604c")
 const FROST := Color("#bfe0ea")
 const SHAPE_COL := {  # tiles, by what their shape does
-	"sharp": Color("#d9907e"), "long": Color("#a9b8c6"), "round": Color("#a9c08a"),
+	"plain": Color("#c4c2bb"), "sharp": Color("#d9907e"), "long": Color("#a9b8c6"), "round": Color("#a9c08a"),
 	"loop": Color("#d6b47c"), "q": Color("#bba3c4"),
 }
 
