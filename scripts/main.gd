@@ -200,6 +200,11 @@ func _act(what: String, arg: Variant) -> void:
 				sel_cell = Vector2i(-1, -1) if sel_cell == c else c
 			elif sel_rack >= 0 and run.place(sel_rack, c):
 				sel_rack = -1
+			elif sel_cell.x >= 0 and run.move(sel_cell, c):
+				sel_cell = Vector2i(-1, -1)
+		"take_back":
+			run.take_back(sel_cell)
+			sel_cell = Vector2i(-1, -1)
 		"delete":
 			if sel_cell.x >= 0:
 				run.delete(sel_cell)
@@ -493,7 +498,12 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 
 
 func _rack(o: Vector2, size: float, step: float) -> void:
-	_round(Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step - step + size + 8, size + 8)), Color("#5e4a35"))
+	var r_box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step - step + size + 8, size + 8))
+	_round(r_box, Color("#5e4a35"))
+	# A letter placed since the shop opened goes back with a tap on the rack.
+	if run.fresh.has(sel_cell) and run.rack.size() < Run.RACK:
+		_round(r_box, PICK, false, 2)
+		buttons.append([r_box, "take_back", 0])
 	for i in run.rack.size():
 		var r := Rect2(o.x + i * step, o.y, size, size)
 		_tile(r, run.rack[i])

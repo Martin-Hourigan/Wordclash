@@ -55,3 +55,7 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 ## The lobby (after 0.3)
 - Asked for: the neck connector between letters of a word; 7 other simulated players, rotating opponents like the Battlegrounds-style autobattlers; losses cost more lives in later rounds; rivals named with a random adjective + noun.
 - My defaults: 15 lives; a loss costs the round number, up to 5; you meet every rival still in before a repeat, never the same one twice running; the rest fight each other in the background; an odd one out fights the last board knocked out; last one standing wins, you're told your place; NEXT name + PLAYERS list (in landscape the list is always shown); you still never see a board before the fight; the adjective and noun lists (30 each).
+
+## Moving letters, words inside runs (after 0.4)
+- Asked for: letters placed since entering the shop can be moved and taken back to the rack before the fight; a letter put in front of a word (Y + GO) is just a loose letter, the word still counts.
+- My defaults: tap a letter placed this shop, then an empty square to move it, or the rack (outlined) to take it back; a run that isn't a word counts the words inside it, covering as many letters as it can with as few words as it can.

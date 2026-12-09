@@ -2,7 +2,7 @@ class_name Board
 extends RefCounted
 ## A grid of letters. Words read left to right along rows and top to bottom
 ## down columns, as on a word-tile board. A run of letters that isn't a word
-## leaves its letters loose. Column cols-1 faces the enemy.
+## counts the words inside it (YGO: a loose Y, then GO); the rest are loose.
 
 const MAX_SIZE := 9
 
@@ -67,9 +67,35 @@ func words() -> Array:
 					var text := ""
 					for q in run:
 						text += cells[q]
-					if Letters.is_word(text):
-						out.append({"text": text, "cells": run.duplicate(), "across": across})
+					for seg in split(text):
+						out.append({"text": text.substr(seg.x, seg.y), "cells": run.slice(seg.x, seg.x + seg.y), "across": across})
 				run.clear()
+	return out
+
+
+## The words inside a run, as [start, length]: as many letters in words as
+## possible, in as few words as possible. The whole run, if it's a word.
+static func split(text: String) -> Array[Vector2i]:
+	var n := text.length()
+	var score: Array[int] = []  # best from here on: letters in words x 10 - words
+	var pick: Array[int] = []  # the word's length starting here, or 0 to skip a letter
+	score.resize(n + 1)
+	pick.resize(n + 1)
+	for i in range(n - 1, -1, -1):
+		score[i] = score[i + 1]
+		for j in range(n, i + Letters.MIN_LEN - 1, -1):
+			var s := (j - i) * 10 - 1 + score[j]
+			if s > score[i] and Letters.is_word(text.substr(i, j - i)):
+				score[i] = s
+				pick[i] = j - i
+	var out: Array[Vector2i] = []
+	var k := 0
+	while k < n:
+		if pick[k] > 0:
+			out.append(Vector2i(k, pick[k]))
+			k += pick[k]
+		else:
+			k += 1
 	return out
 
 

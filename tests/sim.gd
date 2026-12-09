@@ -34,6 +34,8 @@ func _initialize() -> void:
 	# Words read across and down; runs that aren't words don't count.
 	var b := _board("CAT../A..../T.XQ")
 	check(_texts(b) == ["CAT", "CAT"], "CAT across and down, XQ not a word", str(_texts(b)))
+	check(_texts(_board("YGO")) == ["GO"], "YGO: a loose Y, then GO", str(_texts(_board("YGO"))))
+	check(_texts(_board("CATS")) == ["CATS"], "a whole word stays whole", str(_texts(_board("CATS"))))
 	# A letter counts only for its longest word.
 	b = _board("CATS./A..../T....")
 	var ws := b.words()
@@ -50,6 +52,10 @@ func _initialize() -> void:
 	check(run.place(0, Vector2i(2, 2)) and run.board.cells[Vector2i(2, 2)] == l and run.rack.is_empty(), "placing it")
 	run.rack.append("A")
 	check(not run.place(0, Vector2i(2, 2)), "no placing on a letter")
+	check(run.move(Vector2i(2, 2), Vector2i(0, 0)) and run.board.cells.has(Vector2i(0, 0)), "moving it this shop")
+	check(run.take_back(Vector2i(0, 0)) and run.rack.size() == 2 and run.board.cells.is_empty(), "taking it back to the rack")
+	run.rack.remove_at(1)
+	check(run.place(0, Vector2i(2, 2)), "placing it again")
 	run.delete(Vector2i(2, 2))
 	check(run.board.cells.is_empty(), "deleting it")
 	run.gold = 100

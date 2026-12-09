@@ -23,6 +23,7 @@ var lives := LIVES
 var round_no := 1
 var board := Board.new()
 var rack: Array[String] = []
+var fresh := {}  # squares filled since the shop opened: these can still move
 var shop: Array[String] = []  # "" = bought
 var rivals: Array[Rival] = []
 var foe := 0  # the rival you fight next
@@ -88,12 +89,34 @@ func place(i: int, p: Vector2i) -> bool:
 	if i < 0 or i >= rack.size() or not board.place(p, rack[i]):
 		return false
 	rack.remove_at(i)
+	fresh[p] = true
+	return true
+
+
+## Moves a letter placed since the shop opened to an empty square.
+func move(from: Vector2i, to: Vector2i) -> bool:
+	if not fresh.has(from) or not board.place(to, board.cells[from]):
+		return false
+	board.cells.erase(from)
+	fresh.erase(from)
+	fresh[to] = true
+	return true
+
+
+## Puts a letter placed since the shop opened back on the rack.
+func take_back(p: Vector2i) -> bool:
+	if not fresh.has(p) or rack.size() >= RACK:
+		return false
+	rack.append(board.cells[p])
+	board.cells.erase(p)
+	fresh.erase(p)
 	return true
 
 
 ## Throws a letter away, from the board or the rack. No gold back.
 func delete(p: Vector2i) -> void:
 	board.cells.erase(p)
+	fresh.erase(p)
 
 
 func delete_rack(i: int) -> void:
@@ -108,6 +131,11 @@ func grow_cost() -> int:
 func grow(column: bool) -> bool:
 	if gold < grow_cost() or not board.grow(column):
 		return false
+	if column:
+		var moved := {}
+		for p in fresh:
+			moved[p + Vector2i(1, 0)] = true
+		fresh = moved
 	gold -= grow_cost()
 	grown += 1
 	return true
@@ -159,6 +187,7 @@ func result(won: bool) -> void:
 	start_round()
 	others.wait_to_finish()
 	others = null
+	fresh.clear()
 	var cost := loss_cost()
 	var them := rivals[foe]
 	them.last_foe = -1
