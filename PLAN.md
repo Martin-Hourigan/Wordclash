@@ -59,3 +59,7 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 ## Moving letters, words inside runs (after 0.4)
 - Asked for: letters placed since entering the shop can be moved and taken back to the rack before the fight; a letter put in front of a word (Y + GO) is just a loose letter, the word still counts.
 - My defaults: tap a letter placed this shop, then an empty square to move it, or the rack (outlined) to take it back; a run that isn't a word counts the words inside it, covering as many letters as it can with as few words as it can.
+
+## Drag and drop (after 0.5)
+- Asked for: drag and drop as well as tap-tap, for buying from the shop and moving tiles, only when tiles can move; a held tile looks lifted and wobbles.
+- My defaults: drag from the shop to the rack (buy) or straight onto an empty square (buy and place, even with a full rack); from the rack onto a square; a tile placed this shop to another square or back to the rack. The held tile sits a little above the finger, 15% bigger, with a shadow and a small rocking wobble; the square or rack under it lights up.

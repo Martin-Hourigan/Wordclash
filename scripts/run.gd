@@ -76,6 +76,18 @@ func buy(i: int) -> bool:
 	return true
 
 
+## Buys a shop letter straight onto an empty square.
+func buy_to(i: int, p: Vector2i) -> bool:
+	if i < 0 or i >= shop.size() or shop[i] == "" or gold < Letters.price(shop[i]):
+		return false
+	if not board.place(p, shop[i]):
+		return false
+	gold -= Letters.price(shop[i])
+	fresh[p] = true
+	shop[i] = ""
+	return true
+
+
 func reroll() -> bool:
 	if gold < REROLL:
 		return false

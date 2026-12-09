@@ -49,6 +49,9 @@ var palette: Array[Color] = []
 var box := StyleBoxFlat.new()
 var join_style := "neck"  # neck, full or none
 var show_players := false
+var drag := {}  # a tile being held: {action, arg, size, from, at, moving}
+var rack_rect := Rect2()
+var clock := 0.0
 
 # updates (phones): the latest release on GitHub, downloaded and handed to the installer
 var http: HTTPRequest
@@ -160,22 +163,46 @@ func _start_fight() -> void:
 
 func _process(dt: float) -> void:
 	update_note = maxf(0.0, update_note - dt)
+	clock += dt
 	if mode == "fight":
 		for i in speed:
 			fight.step(dt)
 	queue_redraw()
 
 
+## Taps act as before; in the shop, a tile can also be dragged: from the shop,
+## the rack, or a square filled since the shop opened.
 func _unhandled_input(e: InputEvent) -> void:
-	if not (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT):
+	if e is InputEventMouseMotion:
+		if not drag.is_empty():
+			drag["at"] = e.position
+			if not drag["moving"] and e.position.distance_to(drag["from"]) > 8.0:
+				drag["moving"] = true
+				sel_rack = -1
+				sel_cell = Vector2i(-1, -1)
+		return
+	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
 		return
 	var p: Vector2 = e.position
+	if not e.pressed:
+		if drag.is_empty():
+			return
+		var d := drag
+		drag = {}
+		if d["moving"]:
+			_drop(d, _held_centre(d))
+		else:
+			_act(d["action"], d["arg"])
+		return
 	if show_players:
 		show_players = false
 		return
 	for b in buttons:
 		if (b[0] as Rect2).has_point(p):
-			_act(b[1], b[2])
+			if mode == "camp" and _can_drag(b[1], b[2]):
+				drag = {"action": b[1], "arg": b[2], "size": (b[0] as Rect2).size.x, "from": p, "at": p, "moving": false}
+			else:
+				_act(b[1], b[2])
 			return
 	if mode == "fight" and fight.winner >= 0:
 		_end_fight()
@@ -242,6 +269,63 @@ func _act(what: String, arg: Variant) -> void:
 			update_tap()
 
 
+func _can_drag(action: String, arg: Variant) -> bool:
+	match action:
+		"buy":
+			return run.shop[arg] != "" and run.gold >= Letters.price(run.shop[arg])
+		"rack":
+			return true
+		"cell":
+			return run.fresh.has(arg)
+	return false
+
+
+## Where a held tile is: lifted above the finger.
+func _held_centre(d: Dictionary) -> Vector2:
+	return d["at"] - Vector2(0, d["size"] * 0.6)
+
+
+func _held_is(action: String, arg: Variant) -> bool:
+	return drag.get("moving", false) and drag["action"] == action and drag["arg"] == arg
+
+
+## Lets go of a held tile at c: onto an empty square, or onto the rack.
+func _drop(d: Dictionary, c: Vector2) -> void:
+	var target := Vector2i(-1, -1)
+	for b in buttons:
+		if b[1] == "cell" and (b[0] as Rect2).has_point(c):
+			target = b[2]
+	var to_rack := rack_rect.has_point(c)
+	match d["action"]:
+		"buy":
+			if target.x >= 0:
+				run.buy_to(d["arg"], target)
+			elif to_rack:
+				run.buy(d["arg"])
+		"rack":
+			if target.x >= 0:
+				run.place(d["arg"], target)
+		"cell":
+			if target.x >= 0:
+				run.move(d["arg"], target)
+			elif to_rack:
+				run.take_back(d["arg"])
+
+
+## The held tile, lifted: a shadow under it, and a slight wobble.
+func _held() -> void:
+	if not drag.get("moving", false):
+		return
+	var arg: Variant = drag["arg"]
+	var l: String = run.shop[arg] if drag["action"] == "buy" else (run.rack[arg] if drag["action"] == "rack" else run.board.cells[arg])
+	var s: float = drag["size"] * 1.15
+	var c := _held_centre(drag)
+	_round(Rect2(c - Vector2(s, s) * 0.5 + Vector2(3, 7), Vector2(s, s)), Color(INK, 0.45))
+	draw_set_transform(c, sin(clock * 14.0) * 0.06)
+	_tile(Rect2(-s * 0.5, -s * 0.5, s, s), l)
+	draw_set_transform(Vector2.ZERO)
+
+
 func _end_fight() -> void:
 	run.result(fight.winner == 0)
 	fight = null
@@ -261,6 +345,7 @@ func _draw() -> void:
 			_options(S)
 		"camp":
 			_camp(S)
+			_held()
 		"fight":
 			_fight(S)
 		"over":
@@ -311,6 +396,11 @@ func _colours(b: Board) -> Dictionary:
 ## board it is (for its struck and frozen letters). Neighbouring letters of a
 ## word are joined, in the word's colour.
 func _board(b: Board, o: Vector2, c: float, action := "", side := -1) -> void:
+	# While a tile is held, it's off the board, and the square under it lights up.
+	var dropping: bool = action == "cell" and drag.get("moving", false)
+	if dropping and drag["action"] == "cell":
+		b = b.copy()
+		b.cells.erase(drag["arg"])
 	draw_rect(Rect2(o - Vector2(2, 2), Vector2(b.cols, b.rows) * c + Vector2(4, 4)), CELL_LINE)
 	var cols := _colours(b)
 	var inset := maxf(1.5, c * 0.07)
@@ -323,6 +413,8 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1) -> void:
 			if action != "":
 				buttons.append([r, action, p])
 			if not b.cells.has(p):
+				if dropping and r.has_point(_held_centre(drag)):
+					_round(r.grow(-inset), PICK, false, 2)
 				continue
 			tiles[p] = r.grow(-inset)
 			if side >= 0 and fight.fired[side].get(p, 99.0) < 0.25:
@@ -487,7 +579,7 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 	for i in run.shop.size():
 		var r := Rect2(o.x + i * step, o.y, size, size)
 		var l := run.shop[i]
-		if l == "":
+		if l == "" or _held_is("buy", i):
 			_round(r, CELL)
 			continue
 		_tile(r, l)
@@ -499,13 +591,19 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 
 func _rack(o: Vector2, size: float, step: float) -> void:
 	var r_box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step - step + size + 8, size + 8))
+	rack_rect = r_box
 	_round(r_box, Color("#5e4a35"))
+	if drag.get("moving", false) and drag["action"] != "rack" and r_box.has_point(_held_centre(drag)):
+		_round(r_box, PICK, false, 2)
 	# A letter placed since the shop opened goes back with a tap on the rack.
 	if run.fresh.has(sel_cell) and run.rack.size() < Run.RACK:
 		_round(r_box, PICK, false, 2)
 		buttons.append([r_box, "take_back", 0])
 	for i in run.rack.size():
 		var r := Rect2(o.x + i * step, o.y, size, size)
+		if _held_is("rack", i):
+			buttons.append([r, "rack", i])
+			continue
 		_tile(r, run.rack[i])
 		if i == sel_rack:
 			_round(r.grow(1), PICK, false, 3)
