@@ -66,7 +66,7 @@ static func list(b: Board) -> Array:
 		k["dmg"] *= Letters.length_bonus(w["text"].length())
 		out.append(k)
 	for p in b.cells:
-		if best.has(p):
+		if best.has(p) or Board.is_bend(b.cells[p]):
 			continue
 		out.append({"key": "loose%s" % p, "cells": [p], "dmg": Letters.TIER[b.cells[p]] * Letters.LOOSE,
 			"every": EVERY, "freeze": 0.0, "guard": 0.0, "heal": 0.0})

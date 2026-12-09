@@ -37,6 +37,8 @@ const GUARD := 2.0  # shield a round letter adds, each strike
 const HEAL := 1.5  # health a loop letter gives back, each strike
 const LOOSE := 0.5  # a letter in no word hits this times its tier, plain
 const MIN_LEN := 2
+const BEND_PRICE := 2  # a bend tile (hexes only)
+const BEND_CHANCE := 0.1  # each shop slot on hexes is a bend this often
 
 static var _words := {}
 static var _by_len := {}
@@ -51,7 +53,7 @@ static func length_bonus(n: int) -> float:
 
 
 static func price(l: String) -> int:
-	return TIER[l]
+	return BEND_PRICE if l.length() == 2 else TIER[l]
 
 
 static func hit(l: String) -> float:

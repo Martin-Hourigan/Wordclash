@@ -14,7 +14,7 @@ const ADJECTIVES := [
 const NOUNS := [
 	"OTTER", "FALCON", "BADGER", "RAVEN", "WOLF", "HERON", "TOAD", "MOTH", "STAG", "VIPER",
 	"LANTERN", "ANVIL", "THISTLE", "BARON", "HERMIT", "PILGRIM", "WIDOW", "SCRIBE", "TINKER", "JESTER",
-	"BEETLE", "MAGPIE", "BOULDER", "COMET", "ACORN", "GOBLIN", "KNIGHT", "WARDEN", "FERRET", "QUILL",
+	"BEETLE", "MAGPIE", "BOULDER", "COMET", "ACORN", "GOBLIN", "SQUIRE", "WARDEN", "FERRET", "QUILL",
 ]
 
 var name := ""
@@ -27,7 +27,8 @@ var grown := 0
 var rng := RandomNumberGenerator.new()
 
 
-func _init(seed_value := -1) -> void:
+func _init(seed_value := -1, hex := false) -> void:
+	board = Board.new(5, 5, hex)
 	if seed_value >= 0:
 		rng.seed = seed_value + 7919
 	else:
@@ -140,32 +141,36 @@ func _place_best() -> bool:
 
 
 ## Tries every spot for a word: through each of its own letters it shares,
-## or fresh from the front column. Takes the first spot that works.
+## or fresh from the front column (or the top row, for the other lines).
+## Takes the first spot that works.
 func _try(w: String) -> bool:
 	var spots := []
+	var ax := board.axes()
 	for p in board.cells:
 		for i in w.length():
 			if w[i] == board.cells[p]:
-				spots.append([p - Vector2i(i, 0), true])
-				spots.append([p - Vector2i(0, i), false])
+				for a in ax:
+					spots.append([board.step(p, a, -i), a])
 	var rows := range(board.rows)
 	rows.shuffle()
 	for y in rows:
-		spots.append([Vector2i(0, y), true])
-	for x in mini(2, board.cols):
+		spots.append([Vector2i(0, y), ax[0]])
+	for a in ax.slice(1):
+		for x in board.cols:
+			spots.append([Vector2i(x, 0), a])
 		for y in board.rows:
-			spots.append([Vector2i(x, y), false])
+			spots.append([Vector2i(mini(1, board.cols - 1), y), a])
 	for s in spots:
 		if _fits(w, s[0], s[1]):
 			return true
 	return false
 
 
-func _fits(w: String, at: Vector2i, across: bool) -> bool:
+func _fits(w: String, at: Vector2i, axis: Vector2i) -> bool:
 	var trial := board.copy()
 	var used: Array[String] = []
 	for i in w.length():
-		var p := at + (Vector2i(i, 0) if across else Vector2i(0, i))
+		var p := board.step(at, axis, i)
 		if not trial.inside(p):
 			return false
 		if trial.cells.has(p):

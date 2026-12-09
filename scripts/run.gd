@@ -39,7 +39,8 @@ var enemy: Board:
 var rng := RandomNumberGenerator.new()
 
 
-func _init(seed_value := -1) -> void:
+func _init(seed_value := -1, hex := false) -> void:
+	board = Board.new(5, 5, hex)
 	if seed_value >= 0:
 		rng.seed = seed_value
 		lobby_rng.seed = seed_value + 1
@@ -49,7 +50,7 @@ func _init(seed_value := -1) -> void:
 	restock()
 	var names := {}
 	for i in RIVALS:
-		var rv := Rival.new(seed_value + i * 101 if seed_value >= 0 else -1)
+		var rv := Rival.new(seed_value + i * 101 if seed_value >= 0 else -1, hex)
 		while rv.name == "" or names.has(rv.name):
 			rv.name = Rival.ADJECTIVES[rng.randi() % Rival.ADJECTIVES.size()] + " " + Rival.NOUNS[rng.randi() % Rival.NOUNS.size()]
 		names[rv.name] = true
@@ -61,7 +62,10 @@ func _init(seed_value := -1) -> void:
 func restock() -> void:
 	shop.clear()
 	for i in SHOP_SIZE:
-		shop.append(Letters.draw(rng))
+		if board.hex and rng.randf() < Letters.BEND_CHANCE:
+			shop.append(("S" if rng.randf() < 0.5 else "W") + "0")
+		else:
+			shop.append(Letters.draw(rng))
 
 
 func buy(i: int) -> bool:
@@ -125,6 +129,21 @@ func take_back(p: Vector2i) -> bool:
 	return true
 
 
+## Turns a bend one side round: on the rack, or placed since the shop opened.
+func turn_bend(p: Vector2i) -> bool:
+	if not fresh.has(p) or not Board.is_bend(board.cells[p]):
+		return false
+	board.cells[p] = Board.turned(board.cells[p])
+	return true
+
+
+func turn_rack(i: int) -> bool:
+	if i < 0 or i >= rack.size() or not Board.is_bend(rack[i]):
+		return false
+	rack[i] = Board.turned(rack[i])
+	return true
+
+
 ## Throws a letter away, from the board or the rack. No gold back.
 func delete(p: Vector2i) -> void:
 	board.cells.erase(p)
@@ -153,19 +172,18 @@ func grow(column: bool) -> bool:
 	return true
 
 
-## No run of two or more letters that isn't a word.
+## No run of two or more letters that isn't a word (either way, on hexes).
 static func clean(b: Board) -> bool:
-	for across in [true, false]:
-		for a in (b.rows if across else b.cols):
-			var run := ""
-			for i in (b.cols if across else b.rows) + 1:
-				var p := Vector2i(i, a) if across else Vector2i(a, i)
-				if b.cells.has(p):
-					run += b.cells[p]
-					continue
-				if run.length() >= 2 and not Letters.is_word(run):
-					return false
-				run = ""
+	for line in b.lines():
+		var run := ""
+		var span: int = line[1].size()
+		for i in span + 1:
+			if i < span and b.cells.has(line[1][i]):
+				run += b.cells[line[1][i]]
+				continue
+			if run.length() >= 2 and Board._reads(run, b.hex) < 0:
+				return false
+			run = ""
 	return true
 
 

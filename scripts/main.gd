@@ -5,8 +5,8 @@ extends Node2D
 ## then FIGHT) and FIGHT (the two boards hit each other by themselves; tap
 ## when it's over). Every screen lays itself out for portrait or landscape.
 ## Dev flags (after --): --march (straight into a fight), --camp, --options,
-## --board=CAT/A/T (rows, "." for empty), --rack=LETTERS --round=N --seed=N
-## --speed=N --theme=N --portrait
+## --board=CAT/A/T (rows, "." for empty; on hexes 0-5 and )!@#$% are bends), --rack=LETTERS --round=N --seed=N
+## --speed=N --theme=N --portrait --hex
 
 const Update = preload("res://scripts/update.gd")
 
@@ -21,6 +21,7 @@ const THEIRS := Color("#d0604c")
 const FROST := Color("#bfe0ea")
 const SHIELD := Color("#a9c08a")
 const DULL := Color("#6a645c")  # board letters in no word
+const BEND := Color("#4a4038")  # a bend tile, under its band
 const SPARE := Color("#c4c2bb")  # letters in the shop and on the rack
 ## Word colours: each word on the board takes the next colour of the theme.
 const THEMES := [
@@ -33,6 +34,7 @@ const THEMES := [
 ]
 const ROTATIONS := ["AUTO", "PORTRAIT", "LANDSCAPE"]
 const SETTINGS := "user://settings.cfg"
+const HEX_ROW := 0.8660254  # hex rows sit this many hex-widths apart
 
 var run: Run
 var fight: Fight
@@ -47,7 +49,7 @@ var theme_i := 0
 var rotate_mode := "AUTO"
 var palette: Array[Color] = []
 var box := StyleBoxFlat.new()
-var join_style := "neck"  # neck, full or none
+var hex_mode := false  # this run's board is hexes
 var show_players := false
 var drag := {}  # a tile being held: {action, arg, size, from, at, moving}
 var rack_rect := Rect2()
@@ -79,7 +81,7 @@ func _ready() -> void:
 		_set_theme(int(flags["theme"]))
 	if flags.has("portrait"):
 		get_window().size = Vector2i(720, 1440)
-	run = Run.new(seed_value)
+	run = Run.new(seed_value, flags.has("hex"))
 	if flags.has("round"):
 		# Everyone plays the rounds before that one.
 		for i in int(flags["round"]) - 1:
@@ -90,20 +92,24 @@ func _ready() -> void:
 		var lines := str(flags["board"]).to_upper().split("/")
 		for y in lines.size():
 			for x in lines[y].length():
-				if lines[y][x] != ".":
-					run.board.place(Vector2i(x, y), lines[y][x])
+				var l: String = lines[y][x]
+				# Bends: 0-5 a wide one turned that far, and )!@#$% a sharp one.
+				if l in "012345":
+					l = "W" + l
+				elif l in ")!@#$%":
+					l = "S" + str(")!@#$%".find(l))
+				if l != ".":
+					run.board.place(Vector2i(x, y), l)
 	if flags.has("rack"):
 		for l in str(flags["rack"]).to_upper():
 			run.rack.append(l)
 	if flags.has("speed"):
 		speed = int(flags["speed"])
-	if flags.has("join"):
-		join_style = flags["join"]
 	if FileAccess.file_exists(Update.APK):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Update.APK))
 	if OS.get_name() == "Android":
 		_check_update()
-	for f in ["camp", "board", "rack", "round"]:
+	for f in ["camp", "board", "rack", "round", "hex"]:
 		if flags.has(f):
 			mode = "camp"
 	if flags.has("options"):
@@ -219,11 +225,16 @@ func _act(what: String, arg: Variant) -> void:
 			run.reroll()
 		"rack":
 			sel_cell = Vector2i(-1, -1)
+			# Tapping a picked bend again turns it.
+			if sel_rack == arg and run.turn_rack(arg):
+				return
 			sel_rack = -1 if sel_rack == arg else arg
 		"cell":
 			var c: Vector2i = arg
 			if run.board.cells.has(c):
 				sel_rack = -1
+				if sel_cell == c and run.turn_bend(c):
+					return
 				sel_cell = Vector2i(-1, -1) if sel_cell == c else c
 			elif sel_rack >= 0 and run.place(sel_rack, c):
 				sel_rack = -1
@@ -246,11 +257,13 @@ func _act(what: String, arg: Variant) -> void:
 		"speed":
 			speed = {1: 2, 2: 4, 4: 1}[speed]
 		"again":
-			run = Run.new(seed_value)
+			run = Run.new(seed_value, run.board.hex)
 			mode = "camp"
 		"play":
-			if run.over():
-				run = Run.new(seed_value)
+			var hex: bool = arg
+			if run.over() or run.board.hex != hex:
+				run = Run.new(seed_value, hex)
+				fight = null
 			mode = "fight" if fight != null else "camp"
 		"menu":
 			mode = "menu"
@@ -320,7 +333,7 @@ func _held() -> void:
 	var l: String = run.shop[arg] if drag["action"] == "buy" else (run.rack[arg] if drag["action"] == "rack" else run.board.cells[arg])
 	var s: float = drag["size"] * 1.15
 	var c := _held_centre(drag)
-	_round(Rect2(c - Vector2(s, s) * 0.5 + Vector2(3, 7), Vector2(s, s)), Color(INK, 0.45))
+	_shape(Rect2(c - Vector2(s, s) * 0.5 + Vector2(3, 7), Vector2(s, s)), Color(INK, 0.45))
 	draw_set_transform(c, sin(clock * 14.0) * 0.06)
 	_tile(Rect2(-s * 0.5, -s * 0.5, s, s), l)
 	draw_set_transform(Vector2.ZERO)
@@ -336,6 +349,7 @@ func _end_fight() -> void:
 
 func _draw() -> void:
 	buttons.clear()
+	hex_mode = run.board.hex and mode != "menu" and mode != "options"
 	var S := get_viewport_rect().size
 	draw_rect(Rect2(Vector2.ZERO, S), BG)
 	match mode:
@@ -372,14 +386,56 @@ func _button(r: Rect2, label: String, action: String, arg: Variant = 0, on := tr
 	buttons.append([r, action, arg])
 
 
-## A letter tile, its tier in the corner.
+## A tile's shape: a rounded square, or on a hex board a rounded hexagon,
+## point up, as wide as r.
+func _shape(r: Rect2, col: Color, filled := true, width := 2) -> void:
+	if not hex_mode:
+		_round(r, col, filled, width)
+		return
+	var pts := _hex_points(r.get_center(), r.size.x / sqrt(3.0), r.size.x * 0.1)
+	if filled:
+		draw_colored_polygon(pts, col)
+	else:
+		pts.append(pts[0])
+		draw_polyline(pts, col, width, true)
+
+
+## A hexagon's outline, point up, its corners rounded by bend.
+func _hex_points(c: Vector2, rad: float, bend: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var inward := bend / cos(PI / 6.0)
+	for k in 6:
+		var a := -PI * 0.5 + k * PI / 3.0
+		var ctr := c + Vector2(cos(a), sin(a)) * (rad - inward)
+		for i in 5:
+			var t := a - PI / 6.0 + PI / 3.0 * i / 4.0
+			pts.append(ctr + Vector2(cos(t), sin(t)) * bend)
+	return pts
+
+
+## A letter tile, its tier in the corner. A bend: a band from one of its
+## sides to the other, in fill.
 func _tile(r: Rect2, l: String, fill := SPARE, corner := true) -> void:
-	_round(r, fill)
-	var size := int(r.size.y * 0.62)
-	_text(l, Vector2(r.position.x, r.position.y + r.size.y * 0.5 + size * 0.36), size, INK, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	if corner and r.size.y >= 20.0:
-		var cs := maxi(7, int(r.size.y * 0.24))
-		_text("%d" % Letters.TIER[l], Vector2(r.end.x - cs - 2, r.end.y - 3), cs, INK, HORIZONTAL_ALIGNMENT_RIGHT, cs)
+	if Board.is_bend(l):
+		_shape(r, BEND)
+		var c := r.get_center()
+		var s := Board.bend_sides(l)
+		var w := r.size.x * 0.3
+		var ends: Array[Vector2] = []
+		for side in [s.x, s.y]:
+			ends.append(c + Vector2.from_angle(side * PI / 3.0) * r.size.x * 0.5)
+		for e in ends:
+			draw_line(c, e, fill, w, true)
+		draw_circle(c, w * 0.5, fill, true, -1.0, true)
+		return
+	_shape(r, fill)
+	var size := int(r.size.x * 0.62)
+	var c := r.get_center()
+	_text(l, Vector2(r.position.x, c.y + size * 0.36), size, INK, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	if corner and r.size.x >= 20.0:
+		var cs := maxi(7, int(r.size.x * 0.24))
+		var at := Vector2(c.x + r.size.x * 0.3 - cs, c.y + r.size.x * 0.38) if hex_mode else Vector2(r.end.x - cs - 2, r.end.y - 3)
+		_text("%d" % Letters.TIER[l], at, cs, INK, HORIZONTAL_ALIGNMENT_RIGHT, cs)
 
 
 ## Each board letter's colour: its word's (the longest, if it's in two), or
@@ -392,67 +448,96 @@ func _colours(b: Board) -> Dictionary:
 	return out
 
 
+## A board's size on screen, squares (or hexes) c across.
+func _extent(b: Board, c: float) -> Vector2:
+	if not b.hex:
+		return Vector2(b.cols, b.rows) * c
+	return Vector2((b.cols + 0.5) * c, ((b.rows - 1) * HEX_ROW + 2.0 / sqrt(3.0)) * c)
+
+
+## The middle of square p on a board with its top-left at o.
+func _centre(b: Board, o: Vector2, c: float, p: Vector2i) -> Vector2:
+	if not b.hex:
+		return o + (Vector2(p) + Vector2(0.5, 0.5)) * c
+	return o + Vector2(p.x + 0.5 + 0.5 * (p.y & 1), p.y * HEX_ROW + 1.0 / sqrt(3.0)) * c
+
+
+## The biggest square size, up to most, that fits a board in w by h.
+func _fit(b: Board, w: float, h: float, most: float) -> float:
+	var e := _extent(b, 1.0)
+	return floorf(minf(most, minf(w / e.x, h / e.y)))
+
+
 ## A board with its top-left at o, squares c across. In a fight, side: which
 ## board it is (for its struck and frozen letters). Neighbouring letters of a
-## word are joined, in the word's colour.
+## word are joined, in the word's colour; on hexes, with an arrow the way it reads.
 func _board(b: Board, o: Vector2, c: float, action := "", side := -1) -> void:
 	# While a tile is held, it's off the board, and the square under it lights up.
 	var dropping: bool = action == "cell" and drag.get("moving", false)
 	if dropping and drag["action"] == "cell":
 		b = b.copy()
 		b.cells.erase(drag["arg"])
-	draw_rect(Rect2(o - Vector2(2, 2), Vector2(b.cols, b.rows) * c + Vector2(4, 4)), CELL_LINE)
+	draw_rect(Rect2(o - Vector2(2, 2), _extent(b, c) + Vector2(4, 4)), CELL_LINE)
 	var cols := _colours(b)
 	var inset := maxf(1.5, c * 0.07)
 	var tiles := {}
 	for y in b.rows:
 		for x in b.cols:
 			var p := Vector2i(x, y)
-			var r := Rect2(o + Vector2(x, y) * c + Vector2(1, 1), Vector2(c - 2, c - 2))
-			draw_rect(r, CELL)
+			var ctr := _centre(b, o, c, p)
+			var r := Rect2(ctr - Vector2(c, c) * 0.5 + Vector2(1, 1), Vector2(c - 2, c - 2))
+			var hit := r
+			if b.hex:
+				_shape(r, CELL)
+				hit = Rect2(ctr - Vector2(c, c * HEX_ROW) * 0.5, Vector2(c, c * HEX_ROW))
+			else:
+				draw_rect(r, CELL)
 			if action != "":
-				buttons.append([r, action, p])
+				buttons.append([hit, action, p])
 			if not b.cells.has(p):
-				if dropping and r.has_point(_held_centre(drag)):
-					_round(r.grow(-inset), PICK, false, 2)
+				if dropping and hit.has_point(_held_centre(drag)):
+					_shape(r.grow(-inset), PICK, false, 2)
 				continue
 			tiles[p] = r.grow(-inset)
 			if side >= 0 and fight.fired[side].get(p, 99.0) < 0.25:
-				_round(r, PICK)
+				_shape(r, PICK)
 	var ws := b.words()
 	for i in ws.size():
-		var cells: Array = ws[i]["cells"]
-		for k in cells.size() - 1 if join_style != "none" else 0:
-			_join(tiles[cells[k]], tiles[cells[k + 1]], palette[i % palette.size()])
+		var way: Array = ws[i]["path"]
+		for k in way.size() - 1:
+			_join(tiles[way[k]], tiles[way[k + 1]], palette[i % palette.size()], b.hex)
+			if Board.is_bend(b.cells[way[k + 1]]):
+				cols[way[k + 1]] = palette[i % palette.size()]
 	for p in tiles:
 		var t: Rect2 = tiles[p]
 		_tile(t, b.cells[p], cols[p], c >= 24.0)
 		if side >= 0 and fight.is_frozen(side, p):
-			_round(t, Color(FROST, 0.45))
+			_shape(t, Color(FROST, 0.45))
 		if p == sel_cell:
-			_round(t.grow(1), PICK, false, 3)
+			_shape(t.grow(1), PICK, false, 3)
 
 
 ## Joins two neighbouring tiles: a neck between them that curves out into
-## each tile's edge.
-func _join(ta: Rect2, tb: Rect2, col: Color) -> void:
+## each tile's edge, and an arrow on it the way the word reads, if asked.
+func _join(ta: Rect2, tb: Rect2, col: Color, arrow := false) -> void:
 	var a := ta.get_center()
 	var b := tb.get_center()
 	var d := (b - a).normalized()
 	var n := Vector2(-d.y, d.x)
 	var half := ta.size.x * 0.5
 	var gap := (b - a).length() - ta.size.x
-	if join_style == "full":
-		draw_rect(Rect2(a.min(b) - n.abs() * half, (b - a).abs() + n.abs() * ta.size.x), col)
-		return
-	var h := ta.size.x * 0.34
+	var h := ta.size.x * (0.3 if hex_mode else 0.34)
 	var ea := a + d * half
 	var eb := b - d * half
-	draw_rect(Rect2((ea - d).min(eb + d) - n.abs() * h * 0.5, (eb - ea + d * 2.0).abs() + n.abs() * h), col)
+	draw_colored_polygon(PackedVector2Array([ea - d + n * h * 0.5, eb + d + n * h * 0.5, eb + d - n * h * 0.5, ea - d - n * h * 0.5]), col)
 	var f := minf(gap * 0.5, ta.size.x * 0.14)
 	for s in [-1.0, 1.0]:
 		_fillet(ea + n * s * h * 0.5, n * s, d, f, col)
 		_fillet(eb + n * s * h * 0.5, n * s, -d, f, col)
+	if arrow:
+		var m := (ea + eb) * 0.5
+		var k := h * 0.4
+		draw_colored_polygon(PackedVector2Array([m + d * k, m - d * k + n * k, m - d * k - n * k]), col.darkened(0.45))
 
 
 ## The curved corner where the neck meets a tile: P is where they meet, u runs
@@ -476,9 +561,10 @@ func _menu(S: Vector2) -> void:
 	var w := 200.0
 	var x := (S.x - w) * 0.5
 	var y := y0 + c + 30.0
-	_button(Rect2(x, y, w, 40), "PLAY", "play", 0, true, PICK)
-	_button(Rect2(x, y + 50, w, 34), "OPTIONS", "options")
-	_button(Rect2(x, y + 94, w, 34), update_label(), "update")
+	_button(Rect2(x, y, w, 40), "PLAY SQUARES", "play", false, true, PICK)
+	_button(Rect2(x, y + 48, w, 40), "PLAY HEXES", "play", true, true, PICK)
+	_button(Rect2(x, y + 98, w, 34), "OPTIONS", "options")
+	_button(Rect2(x, y + 142, w, 34), update_label(), "update")
 	_text("v" + str(ProjectSettings.get_setting("application/config/version")), Vector2(0, S.y - 10), 11, PAPER_DARK, HORIZONTAL_ALIGNMENT_CENTER, S.x)
 
 
@@ -522,7 +608,7 @@ func _camp(S: Vector2) -> void:
 	if S.x > S.y:
 		# Landscape: the board on the left, the shop on the right, the rack along the bottom.
 		var sx := maxf(320.0, S.x - 326.0)
-		var c := floorf(minf(46.0, minf((S.y - 94.0) / b.rows, (sx - 30.0) / b.cols)))
+		var c := _fit(b, sx - 30.0, S.y - 94.0, 46.0)
 		_board(b, Vector2(12, 32), c, "cell")
 		_shop(Vector2(sx, 32), 38.0, 42.0, Rect2(sx + Run.SHOP_SIZE * 42, 32, 62, 38), full)
 		_button(Rect2(sx, 78, 100, 26), "+ROW %d" % g, "grow", 0, run.gold >= g and b.rows < Board.MAX_SIZE)
@@ -542,8 +628,9 @@ func _camp(S: Vector2) -> void:
 	_text("NEXT: " + run.rivals[run.foe].name, Vector2(10, 46), 13, THEIRS)
 	_button(Rect2(S.x - 92, 30, 84, 24), "PLAYERS", "players")
 	var top := 62.0
-	var c := floorf(minf(48.0, minf((S.x - 20.0) / b.cols, (sy - 12.0 - top) / b.rows)))
-	var o := Vector2(floorf((S.x - b.cols * c) * 0.5), floorf(top + (sy - 12.0 - top - b.rows * c) * 0.5))
+	var c := _fit(b, S.x - 20.0, sy - 12.0 - top, 48.0)
+	var e := _extent(b, c)
+	var o := Vector2(floorf((S.x - e.x) * 0.5), floorf(top + (sy - 12.0 - top - e.y) * 0.5))
 	_board(b, o, c, "cell")
 	_shop(Vector2(8, sy), 40.0, 44.0, Rect2(8 + Run.SHOP_SIZE * 44, sy, S.x - 16 - Run.SHOP_SIZE * 44, 40), full)
 	_button(Rect2(8, gy, 104, 30), "+ROW %d" % g, "grow", 0, run.gold >= g and b.rows < Board.MAX_SIZE)
@@ -633,8 +720,8 @@ func _fight(S: Vector2) -> void:
 	if S.x > S.y:
 		# Landscape: side by side, health bars over the middle.
 		var mid := S.x * 0.5
-		c = floorf(minf(34.0, minf((S.y - 80.0) / maxi(a.rows, e.rows), (mid - 30.0) / maxi(a.cols, e.cols))))
-		oa = Vector2(mid - 16 - a.cols * c, 62)
+		c = minf(_fit(a, mid - 30.0, S.y - 80.0, 34.0), _fit(e, mid - 30.0, S.y - 80.0, 34.0))
+		oa = Vector2(mid - 16 - _extent(a, c).x, 62)
 		oe = Vector2(mid + 16, 62)
 		bars = [Rect2(mid - 166, 34, 150, 12), Rect2(mid + 16, 34, 150, 12)]
 		_health(0, bars[0], true)
@@ -644,9 +731,9 @@ func _fight(S: Vector2) -> void:
 	else:
 		# Portrait: theirs on top, yours underneath, health bars at the top and bottom.
 		var mid := S.y * 0.5
-		c = floorf(minf(40.0, minf((S.x - 20.0) / maxi(a.cols, e.cols), (mid - 92.0) / maxi(a.rows, e.rows))))
-		oe = Vector2(floorf((S.x - e.cols * c) * 0.5), mid - 10 - e.rows * c)
-		oa = Vector2(floorf((S.x - a.cols * c) * 0.5), mid + 10)
+		c = minf(_fit(a, S.x - 20.0, mid - 92.0, 40.0), _fit(e, S.x - 20.0, mid - 92.0, 40.0))
+		oe = Vector2(floorf((S.x - _extent(e, c).x) * 0.5), mid - 10 - _extent(e, c).y)
+		oa = Vector2(floorf((S.x - _extent(a, c).x) * 0.5), mid + 10)
 		bars = [Rect2(20, S.y - 34, S.x - 40, 12), Rect2(20, 50, S.x - 40, 12)]
 		_health(0, bars[0], false)
 		_health(1, bars[1], false)
@@ -656,8 +743,7 @@ func _fight(S: Vector2) -> void:
 	_board(e, oe, c, "", 1)
 	# Strikes in flight: a small square from the word to the other board's health.
 	for sh in fight.shots:
-		var o: Vector2 = oa if sh["side"] == 0 else oe
-		var from: Vector2 = o + (Vector2(sh["from"]) + Vector2(0.5, 0.5)) * c
+		var from := _centre(fight.boards[sh["side"]], oa if sh["side"] == 0 else oe, c, sh["from"])
 		var to: Vector2 = bars[1 - sh["side"]].get_center()
 		var k: float = clampf(sh["t"] / 0.3, 0.0, 1.0)
 		var p := from.lerp(to, k)

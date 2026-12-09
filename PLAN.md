@@ -63,3 +63,8 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 ## Drag and drop (after 0.5)
 - Asked for: drag and drop as well as tap-tap, for buying from the shop and moving tiles, only when tiles can move; a held tile looks lifted and wobbles.
 - My defaults: drag from the shop to the rack (buy) or straight onto an empty square (buy and place, even with a full rack); from the rack onto a square; a tile placed this shop to another square or back to the rack. The held tile sits a little above the finger, 15% bigger, with a shadow and a small rocking wobble; the square or rack under it lights up.
+
+## Hex mode (after 0.6)
+- Asked for: a hexagon mode, words in any direction, a palindrome only counted once; maybe arrows showing which way a word reads; same inset tiles and neck joins, hexes with slightly rounded corners. Bend tiles (as in Hexabble) wanted, not yet designed.
+- My defaults: PLAY SQUARES / PLAY HEXES on the menu, each starts its own run; hex rows offset half a hex (rows and columns still bought the same way); three lines (across, down-right, down-left), each read either way; a stretch of a line counts as one word however it reads (so NO/ON, not just palindromes, count once), forwards if it's a word that way; arrows on the necks only on hexes; rivals place words forwards along the three lines.
+- Bend tiles: a tile of its own (asked for), sharp or wide corners, turned round by tapping it again (rack, or placed this shop). My defaults: hexes only; price 2; each shop slot is a bend one time in ten, half sharp, half wide; a bend has no letter and doesn't hit; round a sharp bend the letters either side touch, so they also make their own straight word (it only counts if it's the longest for its letters).

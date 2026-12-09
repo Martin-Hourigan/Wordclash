@@ -3,23 +3,68 @@ extends RefCounted
 ## A grid of letters. Words read left to right along rows and top to bottom
 ## down columns, as on a word-tile board. A run of letters that isn't a word
 ## counts the words inside it (YGO: a loose Y, then GO); the rest are loose.
+## A hex board: rows of hexagons, every other row shifted half a hex right.
+## Words run along three lines, read either way; a line of letters is one
+## word however it reads (a palindrome counts once).
+## Bends (hexes only) have no letter: a word runs into one through one of its
+## two sides and carries on out of the other. Sharp bends join neighbouring
+## sides, wide bends sides one apart. A bend is "S" or "W" and its turn, 0-5:
+## it joins side turn and side turn+1 (sharp) or turn+2 (wide).
 
 const MAX_SIZE := 9
+const SQUARE_AXES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1)]
+## Hex lines, in axial steps: across, down-right, down-left.
+const HEX_AXES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 1)]
+## Every way out of a square, in order round it; on hexes, side d faces d.
+const SQUARE_DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]
+const HEX_DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, -1)]
 
 var cols := 5
 var rows := 5
+var hex := false
 var cells := {}  # Vector2i(col, row) -> letter
 
 
-func _init(c := 5, r := 5) -> void:
+func _init(c := 5, r := 5, is_hex := false) -> void:
 	cols = c
 	rows = r
+	hex = is_hex
 
 
 func copy() -> Board:
-	var b := Board.new(cols, rows)
+	var b := Board.new(cols, rows, hex)
 	b.cells = cells.duplicate()
 	return b
+
+
+func axes() -> Array[Vector2i]:
+	return HEX_AXES if hex else SQUARE_AXES
+
+
+## The square n steps from p along an axis.
+func step(p: Vector2i, axis: Vector2i, n := 1) -> Vector2i:
+	if not hex:
+		return p + axis * n
+	var a := Vector2i(p.x - (p.y - (p.y & 1)) / 2, p.y) + axis * n
+	return Vector2i(a.x + (a.y - (a.y & 1)) / 2, a.y)
+
+
+## Every line across the board: [axis index, squares in order].
+func lines() -> Array:
+	var out := []
+	var ax := axes()
+	for k in ax.size():
+		for y in rows:
+			for x in cols:
+				var p := Vector2i(x, y)
+				if inside(step(p, ax[k], -1)):
+					continue
+				var line: Array[Vector2i] = []
+				while inside(p):
+					line.append(p)
+					p = step(p, ax[k])
+				out.append([k, line])
+	return out
 
 
 func inside(p: Vector2i) -> bool:
@@ -50,32 +95,117 @@ func grow(column: bool) -> bool:
 	return true
 
 
-## Every word on the board: [{text, cells: Array of Vector2i, across: bool}].
+static func is_bend(s: String) -> bool:
+	return s.length() == 2
+
+
+## The two sides a bend joins.
+static func bend_sides(s: String) -> Vector2i:
+	var t := int(s[1])
+	return Vector2i(t, (t + (1 if s[0] == "S" else 2)) % 6)
+
+
+## The same bend turned one side round.
+static func turned(s: String) -> String:
+	return s[0] + str((int(s[1]) + 1) % 6)
+
+
+func dirs() -> Array[Vector2i]:
+	return HEX_DIRS if hex else SQUARE_DIRS
+
+
+## One step on from p going way d: [the square, the way on from it], or []
+## if there's no letter there, or a bend that doesn't take a word from that side.
+func _next(p: Vector2i, d: int) -> Array:
+	var q := step(p, dirs()[d])
+	if not cells.has(q):
+		return []
+	if not is_bend(cells[q]):
+		return [q, d]
+	var side := (d + dirs().size() / 2) % dirs().size()
+	var s := bend_sides(cells[q])
+	if side == s.x:
+		return [q, s.y]
+	if side == s.y:
+		return [q, s.x]
+	return []
+
+
+## The squares from p going way d, through any bends, to the last letter.
+func _walk(p: Vector2i, d: int) -> Array[Vector2i]:
+	var path: Array[Vector2i] = [p]
+	var at := [p, d]
+	while path.size() <= cells.size():
+		at = _next(at[0], at[1])
+		if at.is_empty():
+			break
+		path.append(at[0])
+	while path.size() > 1 and is_bend(cells[path[-1]]):
+		path.pop_back()
+	return path
+
+
+## Every word on the board: [{text, cells: its letters in reading order,
+## path: the same with any bends between them, across: which way it starts}].
 func words() -> Array:
 	var out := []
-	for across in [true, false]:
-		var lines := rows if across else cols
-		var span := cols if across else rows
-		for a in lines:
-			var run: Array = []
-			for b in span + 1:
-				var p := Vector2i(b, a) if across else Vector2i(a, b)
-				if b < span and cells.has(p):
-					run.append(p)
-					continue
-				if run.size() >= Letters.MIN_LEN:
-					var text := ""
-					for q in run:
-						text += cells[q]
-					for seg in split(text):
-						out.append({"text": text.substr(seg.x, seg.y), "cells": run.slice(seg.x, seg.x + seg.y), "across": across})
-				run.clear()
+	var n := dirs().size()
+	for p in cells:
+		if is_bend(cells[p]):
+			continue
+		for d in n:
+			# Only from a word's end, and each run of letters once: straight
+			# runs from their start, ones through bends from the end that sorts first.
+			if _walk(p, (d + n / 2) % n).size() > 1:
+				continue
+			var path := _walk(p, d)
+			var letters: Array[int] = []  # where each letter is in the path
+			var bent := false
+			for i in path.size():
+				if is_bend(cells[path[i]]):
+					bent = true
+				else:
+					letters.append(i)
+			if letters.size() < Letters.MIN_LEN:
+				continue
+			if (not bent and d >= n / 2) or (bent and str(path[0]) > str(path[-1])):
+				continue
+			var text := ""
+			for i in letters:
+				text += cells[path[i]]
+			for seg in split(text, hex):
+				var t := text.substr(seg.x, seg.y)
+				var c: Array = []
+				for i in letters.slice(seg.x, seg.x + seg.y):
+					c.append(path[i])
+				var way := path.slice(letters[seg.x], letters[seg.x + seg.y - 1] + 1)
+				if seg.z == 1:
+					t = backwards(t)
+					c.reverse()
+					way.reverse()
+				out.append({"text": t, "cells": c, "path": way, "across": d})
 	return out
 
 
-## The words inside a run, as [start, length]: as many letters in words as
-## possible, in as few words as possible. The whole run, if it's a word.
-static func split(text: String) -> Array[Vector2i]:
+static func backwards(s: String) -> String:
+	var out := ""
+	for i in range(s.length() - 1, -1, -1):
+		out += s[i]
+	return out
+
+
+## A stretch of a run that's a word: forwards (0), or only backwards (1).
+static func _reads(t: String, either_way: bool) -> int:
+	if Letters.is_word(t):
+		return 0
+	if either_way and Letters.is_word(backwards(t)):
+		return 1
+	return -1
+
+
+## The words inside a run, as [start, length, backwards]: as many letters in
+## words as possible, in as few words as possible. The whole run, if it's a word.
+static func split(text: String, either_way := false) -> Array[Vector3i]:
 	var n := text.length()
 	var score: Array[int] = []  # best from here on: letters in words x 10 - words
 	var pick: Array[int] = []  # the word's length starting here, or 0 to skip a letter
@@ -85,14 +215,14 @@ static func split(text: String) -> Array[Vector2i]:
 		score[i] = score[i + 1]
 		for j in range(n, i + Letters.MIN_LEN - 1, -1):
 			var s := (j - i) * 10 - 1 + score[j]
-			if s > score[i] and Letters.is_word(text.substr(i, j - i)):
+			if s > score[i] and _reads(text.substr(i, j - i), either_way) >= 0:
 				score[i] = s
 				pick[i] = j - i
-	var out: Array[Vector2i] = []
+	var out: Array[Vector3i] = []
 	var k := 0
 	while k < n:
 		if pick[k] > 0:
-			out.append(Vector2i(k, pick[k]))
+			out.append(Vector3i(k, pick[k], _reads(text.substr(k, pick[k]), either_way)))
 			k += pick[k]
 		else:
 			k += 1

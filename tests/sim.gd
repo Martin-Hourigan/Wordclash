@@ -42,6 +42,45 @@ func _initialize() -> void:
 	var best := Board.longest(ws)
 	check(ws[best[Vector2i(0, 0)]]["text"] == "CATS", "the shared C counts for CATS, not CAT")
 	check(Letters.length_bonus(2) < Letters.length_bonus(3) and Letters.length_bonus(6) < 2.0, "longer words hit harder, but not by length times")
+	# Hexes: three lines, read either way; a palindrome is one word.
+	var hx := Board.new(5, 5, true)
+	var at := Vector2i(1, 0)
+	for l in "TAC":
+		hx.place(at, l)
+		at = hx.step(at, Board.HEX_AXES[2])
+	check(_texts(hx) == ["CAT"], "TAC down-left on hexes reads CAT backwards", str(_texts(hx)))
+	check(hx.words()[0]["cells"][0] == hx.step(Vector2i(1, 0), Board.HEX_AXES[2], 2), "its cells in reading order")
+	var pal := Board.new(5, 5, true)
+	for i in 4:
+		pal.place(Vector2i(i, 1), "NOON"[i])
+	check(_texts(pal) == ["NOON"], "a palindrome counts once", str(_texts(pal)))
+	# Bends: CA across into a wide bend, then T down-right: CAT. A sharp
+	# bend the wrong way round stops it.
+	var bd := Board.new(5, 5, true)
+	bd.place(Vector2i(0, 0), "C")
+	bd.place(Vector2i(1, 0), "A")
+	bd.place(Vector2i(2, 0), "W1")
+	bd.place(bd.step(Vector2i(2, 0), Board.HEX_DIRS[1]), "T")
+	check(_texts(bd) == ["CAT"], "a word round a wide bend", str(_texts(bd)))
+	check(bd.words()[0]["path"].size() == 4, "its path goes through the bend")
+	bd.cells[Vector2i(2, 0)] = "S1"
+	check(_texts(bd).is_empty(), "a bend that doesn't face the word stops it", str(_texts(bd)))
+	# Round a sharp bend, the letters either side touch: AT, as well as CAT.
+	bd.cells.erase(bd.step(Vector2i(2, 0), Board.HEX_DIRS[1]))
+	bd.cells[Vector2i(2, 0)] = "S2"
+	bd.place(bd.step(Vector2i(2, 0), Board.HEX_DIRS[2]), "T")
+	check(_texts(bd) == ["AT", "CAT"], "a word round a sharp bend", str(_texts(bd)))
+	check(Board.turned("S5") == "S0", "turning a bend goes round")
+	check(Fight.list(bd).size() == 1, "a bend doesn't strike on its own", str(Fight.list(bd).size()))
+	var hr := Rival.new(4, true)
+	for k in 4:
+		hr.turn()
+		hr.result(true)
+	var hin := {}
+	for w in hr.board.words():
+		for q in w["cells"]:
+			hin[q] = true
+	check(hr.board.cells.size() > 4 and hin.size() == hr.board.cells.size(), "a hex rival spells real words", str(hr.board.cells))
 	# Growing: a column goes on at the back, letters move with it.
 	check(b.grow(true) and b.cols == 6 and b.cells.get(Vector2i(1, 0)) == "C", "a new column at the back")
 	# Shop and rack.
