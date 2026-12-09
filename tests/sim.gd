@@ -97,8 +97,26 @@ func _initialize() -> void:
 			r.result(true)
 		var f := Fight.new(r.enemy, r.enemy, i)
 		check(f.play_out() >= 0 and f.t <= Fight.LIMIT + 0.1, "stage-5 boards finish in time", str(f.t))
-	for i in Run.LIVES:
+	# The lobby: you meet all seven before a repeat, never the same one twice running.
+	var lob := Run.new(5)
+	var seen := []
+	var last := -1
+	var rounds := 0
+	while not lob.over() and rounds < 40:
+		check(lob.foe != last, "not the same rival twice running")
+		last = lob.foe
+		if rounds < Run.RIVALS and lob.alive_rivals().size() == Run.RIVALS:
+			check(not lob.foe in seen, "a new rival each round until all are met", str(seen))
+		seen.append(lob.foe)
+		lob.result(rounds % 2 == 0)
+		rounds += 1
+	check(lob.over(), "the lobby ends", str(rounds))
+	print("lobby: %d rounds, place %d" % [rounds, lob.finish()])
+	check(Run.new(1).loss_cost() == 1, "a first-round loss costs one life")
+	var losses := 0
+	while not run.over():
 		run.result(false)
-	check(run.over(), "three losses end the run")
+		losses += 1
+	check(losses == 5, "losing every fight: out in round 5", str(losses))
 	print("DONE fails=%d" % fails)
 	quit()

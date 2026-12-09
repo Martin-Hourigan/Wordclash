@@ -6,7 +6,20 @@ extends RefCounted
 ## helps. Its front is its left-hand column, so its words start there.
 
 const MOST_WORDS := 4  # words it places in one round at most
+const ADJECTIVES := [
+	"SWIFT", "GRIM", "BRAVE", "SLY", "QUIET", "WILD", "GOLDEN", "RUSTY", "HOLLOW", "BRIGHT",
+	"CRIMSON", "GENTLE", "FERAL", "SOLEMN", "NIMBLE", "STORMY", "MOSSY", "WEARY", "CLEVER", "ANCIENT",
+	"FROSTY", "DUSTY", "SILVER", "MIGHTY", "LUCKY", "GLOOMY", "JOLLY", "PALE", "SAVAGE", "TINY",
+]
+const NOUNS := [
+	"OTTER", "FALCON", "BADGER", "RAVEN", "WOLF", "HERON", "TOAD", "MOTH", "STAG", "VIPER",
+	"LANTERN", "ANVIL", "THISTLE", "BARON", "HERMIT", "PILGRIM", "WIDOW", "SCRIBE", "TINKER", "JESTER",
+	"BEETLE", "MAGPIE", "BOULDER", "COMET", "ACORN", "GOBLIN", "KNIGHT", "WARDEN", "FERRET", "QUILL",
+]
 
+var name := ""
+var lives := Run.LIVES
+var last_foe := -3  # who it fought last: a rival's index, -1 you, -2 a ghost
 var gold := Run.START_GOLD
 var rack: Array[String] = []
 var board := Board.new()
@@ -35,6 +48,10 @@ func turn() -> void:
 		if _grow(column):
 			gold -= cost
 			grown += 1
+
+
+func alive() -> bool:
+	return lives > 0
 
 
 func result(won: bool) -> void:

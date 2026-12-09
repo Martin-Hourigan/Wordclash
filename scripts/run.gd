@@ -1,10 +1,15 @@
 class_name Run
 extends RefCounted
-## One run: gold, lives, the stage, the shop, your rack, your board, and the
-## rival building its own board alongside you. All numbers are placeholders.
+## One run: you and seven rivals, each building a board. Every round you fight
+## one of them while the rest fight each other; you meet every rival still in
+## before meeting one again, and never the same one twice running. A loss costs
+## more lives the later the round. Last one standing wins.
+## All numbers are placeholders.
 
 const START_GOLD := 10
-const LIVES := 3
+const LIVES := 15
+const RIVALS := 7
+const MOST_LOST := 5  # a loss costs the round number in lives, up to this
 const RACK := 7
 const SHOP_SIZE := 6
 const REROLL := 1
@@ -15,25 +20,41 @@ const GROW_STEP := 2
 
 var gold := START_GOLD
 var lives := LIVES
-var stage := 1
+var round_no := 1
 var board := Board.new()
 var rack: Array[String] = []
 var shop: Array[String] = []  # "" = bought
-var rival: Rival
-var enemy: Board  # what the rival brings to the next fight
+var rivals: Array[Rival] = []
+var foe := 0  # the rival you fight next
+var met: Array[int] = []  # rivals you've met since you last met them all
+var ghost: Board  # the last board knocked out, for whoever's left without a fight
+var lost := 0  # lives your last fight cost
 var grown := 0
+var others: Thread  # the rest of the lobby's round, played while you fight
+var lobby_rng := RandomNumberGenerator.new()
+var enemy: Board:
+	get:
+		return rivals[foe].board
 var rng := RandomNumberGenerator.new()
 
 
 func _init(seed_value := -1) -> void:
 	if seed_value >= 0:
 		rng.seed = seed_value
+		lobby_rng.seed = seed_value + 1
 	else:
 		rng.randomize()
+		lobby_rng.randomize()
 	restock()
-	rival = Rival.new(seed_value)
-	rival.turn()
-	enemy = rival.board
+	var names := {}
+	for i in RIVALS:
+		var rv := Rival.new(seed_value + i * 101 if seed_value >= 0 else -1)
+		while rv.name == "" or names.has(rv.name):
+			rv.name = Rival.ADJECTIVES[rng.randi() % Rival.ADJECTIVES.size()] + " " + Rival.NOUNS[rng.randi() % Rival.NOUNS.size()]
+		names[rv.name] = true
+		rv.turn()
+		rivals.append(rv)
+	_next_foe()
 
 
 func restock() -> void:
@@ -108,20 +129,107 @@ static func clean(b: Board) -> bool:
 	return true
 
 
-## After a fight: a win moves on a stage; a loss costs a life. Either way, gold
-## and a fresh shop.
+func loss_cost() -> int:
+	return mini(round_no, MOST_LOST)
+
+
+func alive_rivals() -> Array[int]:
+	var out: Array[int] = []
+	for i in rivals.size():
+		if rivals[i].alive():
+			out.append(i)
+	return out
+
+
+## Starts the rest of the lobby's round, in the background: the other rivals
+## fight each other and shop for the next round.
+func start_round() -> void:
+	if others != null:
+		return
+	Letters.entries()
+	var rest := alive_rivals()
+	rest.erase(foe)
+	others = Thread.new()
+	others.start(_play_others.bind(rest, loss_cost()))
+
+
+## After your fight: losers lose lives, everyone still in shops for the next
+## round.
 func result(won: bool) -> void:
-	if won:
-		stage += 1
-		gold += WIN_GOLD
-	else:
-		lives -= 1
-		gold += LOSE_GOLD
+	start_round()
+	others.wait_to_finish()
+	others = null
+	var cost := loss_cost()
+	var them := rivals[foe]
+	them.last_foe = -1
+	_settle(them, not won, cost)
+	lost = 0 if won else cost
+	lives -= lost
+	gold += WIN_GOLD if won else LOSE_GOLD
+	round_no += 1
+	if over():
+		return
+	if them.alive():
+		them.turn()
 	restock()
-	rival.result(not won)
-	rival.turn()
-	enemy = rival.board
+	_next_foe()
+
+
+func _play_others(rest: Array[int], cost: int) -> void:
+	# In pairs, not against who they just fought if it can be helped.
+	for attempt in 10:
+		for k in range(rest.size() - 1, 0, -1):
+			var j := lobby_rng.randi() % (k + 1)
+			var t := rest[k]
+			rest[k] = rest[j]
+			rest[j] = t
+		var ok := true
+		for k in range(0, rest.size() - 1, 2):
+			if rivals[rest[k]].last_foe == rest[k + 1]:
+				ok = false
+		if ok:
+			break
+	for k in range(0, rest.size() - 1, 2):
+		var a := rivals[rest[k]]
+		var b := rivals[rest[k + 1]]
+		var a_won := Fight.new(a.board, b.board, lobby_rng.randi() % 100000).play_out() == 0
+		a.last_foe = rest[k + 1]
+		b.last_foe = rest[k]
+		_settle(a, a_won, cost)
+		_settle(b, not a_won, cost)
+	if rest.size() % 2 == 1:
+		var odd := rivals[rest[-1]]
+		odd.last_foe = -2
+		_settle(odd, ghost == null or Fight.new(odd.board, ghost, lobby_rng.randi() % 100000).play_out() == 0, cost)
+	for i in rest:
+		if rivals[i].alive():
+			rivals[i].turn()
+
+
+func _settle(r: Rival, won: bool, cost: int) -> void:
+	r.result(won)
+	if not won:
+		r.lives -= cost
+		if not r.alive():
+			ghost = r.board.copy()
+
+
+## Next opponent: one you haven't met since you last met them all, and not the
+## one you just fought if there's anyone else.
+func _next_foe() -> void:
+	var alive := alive_rivals()
+	var fresh := alive.filter(func(i): return not i in met)
+	if fresh.is_empty():
+		met.clear()
+		fresh = alive.filter(func(i): return i != foe or alive.size() == 1)
+	foe = fresh[rng.randi() % fresh.size()]
+	met.append(foe)
 
 
 func over() -> bool:
-	return lives <= 0
+	return lives <= 0 or alive_rivals().is_empty()
+
+
+## Where you finished: 1 + the rivals still in.
+func finish() -> int:
+	return 1 + (alive_rivals().size() if lives <= 0 else 0)
