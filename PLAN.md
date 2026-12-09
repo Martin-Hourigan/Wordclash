@@ -46,3 +46,8 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Deleting gives no gold back. Should it?
 - Which letter shapes do what, and whether round/loop/long/sharp are the right groups.
 - Special circumstances that allow rearranging.
+
+## 0.3: screens and colours
+- Asked for: portrait mode, auto-rotate by default; a main menu with options; the fight on its own screen; rounded tiles sitting in the squares; letters in no word a dull colour, words coloured from a theme you pick (rainbow or another swatch); don't show what the enemy will bring.
+- My defaults: themes RAINBOW, SUNSET, OCEAN, FOREST, CANDY, EARTH; each word takes the next colour of the theme in reading order, a shared letter takes its longest word's colour; shop and rack letters are light grey; ROTATION option AUTO / PORTRAIT / LANDSCAPE; the phone's back button goes to the menu.
+- Open: tiles no longer show their shape group by colour, so nothing on screen says which letters are sharp, long, round, loop or Q.

@@ -6,7 +6,7 @@ config_version=5
 
 config/name="Wordclash"
 config/description="Two letter boards fight; words hit harder than loose letters. Working title."
-config/version="0.2"
+config/version="0.3"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.png"
 
@@ -16,13 +16,13 @@ ScreenshotRecorder="*res://scripts/screenshot_recorder.gd"
 
 [display]
 
-window/size/viewport_width=640
+window/size/viewport_width=360
 window/size/viewport_height=360
 window/size/window_width_override=1280
 window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=0
+window/handheld/orientation=6
 
 [input_devices]
 
