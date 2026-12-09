@@ -18,9 +18,9 @@ const BAG := {
 }
 ## By the shape of the capital letter.
 ## sharp (pointed): hits twice as hard.
-## long (straight strokes): its word's hit goes through to the letter behind.
-## round: its word's letters take less damage.
-## loop (a loop on a stem): twice the health.
+## long (straight strokes): freezes one of the other side's words for a moment.
+## round: shields your board.
+## loop (a loop on a stem): heals your board.
 ## Q: its word strikes twice as often.
 const SHAPE := {
 	"A": "sharp", "K": "sharp", "M": "sharp", "N": "sharp", "V": "sharp",
@@ -30,10 +30,10 @@ const SHAPE := {
 	"B": "loop", "D": "loop", "P": "loop", "R": "loop",
 	"Q": "q",
 }
-const HP := 8.0  # a letter's health: this plus PER_TIER a tier
-const HP_PER_TIER := 4.0
-const GUARD := 2.0  # damage a round letter takes off each hit on its word
-const LOOSE := 0.5  # a letter in no word hits this hard
+const FREEZE := 0.75  # seconds a long letter holds up an enemy word, each strike
+const GUARD := 2.0  # shield a round letter adds, each strike
+const HEAL := 1.5  # health a loop letter gives back, each strike
+const LOOSE := 0.5  # a letter in no word hits this times its tier, plain
 const MIN_LEN := 2
 
 static var _words := {}
@@ -50,11 +50,6 @@ static func length_bonus(n: int) -> float:
 
 static func price(l: String) -> int:
 	return TIER[l]
-
-
-static func hp(l: String) -> float:
-	var h: float = HP + HP_PER_TIER * TIER[l]
-	return h * 2.0 if SHAPE[l] == "loop" else h
 
 
 static func hit(l: String) -> float:

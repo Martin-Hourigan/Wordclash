@@ -73,6 +73,20 @@ func _initialize() -> void:
 	Rival.new(9).turn()
 	print("a rival turn: %d ms" % (Time.get_ticks_msec() - t0))
 	# Fights end, both ways.
+	# Shapes: sharp hits harder, round shields, loops heal, long freezes, Q is quicker.
+	var ks := Fight.list(_board("WAX/CUB/LIT/Q.."))
+	var by := {}
+	for k in ks:
+		by[k["key"].substr(0, 3)] = k
+	check(by["WAX"]["dmg"] > by["LIT"]["dmg"], "sharp letters hit harder", str(ks))
+	check(by["CUB"]["guard"] > 0.0 and by["CUB"]["heal"] > 0.0, "round shields, loop heals")
+	check(by["LIT"]["freeze"] > 0.0, "long letters freeze")
+	var lone := Fight.list(_board("Q"))
+	check(lone.size() == 1 and lone[0]["every"] == Fight.EVERY and lone[0]["dmg"] == Letters.TIER["Q"] * Letters.LOOSE, "a lone letter: plain damage")
+	var fz := Fight.new(_board("LIT"), _board("AT"), 1)
+	for i in 400:
+		fz.step(1.0 / 30.0)
+	check(not fz.frozen[1].is_empty(), "LIT froze AT")
 	var big := Fight.new(_board("SWORD/O..../WAKE./....."), _board("AT"), 3)
 	check(big.play_out() == 0, "a full board beats AT", str(big.winner))
 	var small := Fight.new(_board("AT"), _board("SWORD/O..../WAKE./....."), 3)

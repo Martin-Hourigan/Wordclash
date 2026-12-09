@@ -20,17 +20,18 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Letter health 8 + 4 per tier. A letter alone hits half its tier.
 - Word hit = sum of its letters' tiers x length bonus, every 3 s. A letter only counts for the
   longest word it's in (stops short words riding on long ones).
-- Shapes:
+- Martin: "just have the words deal damage to the opponent ... if there are ones that stun or
+  freeze, they do affect the words, but otherwise it's just direct damage." Letters have no health.
+- Board health 60. Shapes (my guesses), counted only for letters whose longest word it is:
   - sharp A K M N V W X Y Z: hits twice as hard
-  - long E F H I J L T: the word's hit goes through to the letter behind (half damage)
-  - round C G O S U: each one takes 2 off every hit on its word's letters
-  - loop B D P R: twice the health
+  - long E F H I J L T: freezes a random enemy word 0.75 s per letter (its timer stops)
+  - round C G O S U: +2 shield per letter each strike (shield soaks damage first, max 20)
+  - loop B D P R: heals your board 1.5 per letter each strike
   - Q: its word strikes twice as often
-- Targeting: a word hits the enemy's front letter in its row (a down word picks one of its rows).
-  An empty row lets the hit through to the board's own health (40). Dead letters break words.
-- Your front is your right-hand column; a new column goes on at the back (left). Rows add at the
+- Letters in no word (alone, or a run that isn't a word): half their tier as plain damage, no shape.
+- A new column goes on at the left. Rows add at the
   bottom. First one costs 5, +2 each after.
-- Fight ends when a board's health or letters run out, or after 90 s (more health left wins).
+- Fight ends when a board's health runs out, or after 90 s (more health left wins).
 - Enemy (Martin: "simulate them buying letters from a store and attempting to arrange words"):
   a rival with the same gold as you (10 to start, +10 win / +8 loss), its own shop of 6 and a rack
   of 7, starting from an empty 5x5 board. Each round it shops twice (vowels first when short,

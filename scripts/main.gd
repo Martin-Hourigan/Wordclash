@@ -16,6 +16,7 @@ const PAPER_DARK := Color("#8f8166")
 const INK := Color("#17130f")
 const PICK := Color("#e0a33c")
 const THEIRS := Color("#d0604c")
+const FROST := Color("#bfe0ea")
 const SHAPE_COL := {  # tiles, by what their shape does
 	"sharp": Color("#d9907e"), "long": Color("#a9b8c6"), "round": Color("#a9c08a"),
 	"loop": Color("#d6b47c"), "q": Color("#bba3c4"),
@@ -123,7 +124,7 @@ func _act(what: String, arg: Variant) -> void:
 				sel_rack = -1
 				sel_cell = Vector2i(-1, -1) if sel_cell == c else c
 			elif sel_rack >= 0 and run.place(sel_rack, c):
-				sel_rack = -1 if run.rack.is_empty() else mini(sel_rack, run.rack.size() - 1)
+				sel_rack = -1
 		"delete":
 			if sel_cell.x >= 0:
 				run.delete(sel_cell)
@@ -187,9 +188,9 @@ func _tile(r: Rect2, l: String, loose := false, corner := true) -> void:
 		_text("%d" % Letters.TIER[l], Vector2(r.end.x - cs - 1, r.end.y - 2), cs, INK, HORIZONTAL_ALIGNMENT_RIGHT, cs)
 
 
-## A board with its top-left at o, cells c across. hp: the fight's health per
-## cell (or empty). fired/hurt: time since each cell struck / was struck.
-func _board(b: Board, o: Vector2, c: float, action := "", hp := {}, fired := {}, hurt := {}) -> void:
+## A board with its top-left at o, cells c across. In a fight, side: which
+## board it is (for its struck and frozen letters).
+func _board(b: Board, o: Vector2, c: float, action := "", side := -1) -> void:
 	draw_rect(Rect2(o - Vector2(2, 2), Vector2(b.cols, b.rows) * c + Vector2(4, 4)), CELL_LINE)
 	var in_word := {}
 	for w in b.words():
@@ -205,16 +206,11 @@ func _board(b: Board, o: Vector2, c: float, action := "", hp := {}, fired := {},
 			if not b.cells.has(p):
 				continue
 			var l: String = b.cells[p]
-			if fired.get(p, 99.0) < 0.25:
+			if side >= 0 and fight.fired[side].get(p, 99.0) < 0.25:
 				draw_rect(r.grow(1.5), PICK)
 			_tile(r, l, not in_word.has(p), c >= 24.0)
-			if hurt.get(p, 99.0) < 0.12:
-				draw_rect(r, Color(PAPER, 0.7))
-			if hp.has(p):
-				var f: float = hp[p] / Letters.hp(l)
-				if f < 1.0:
-					draw_rect(Rect2(r.position.x, r.end.y - 3, r.size.x, 3), INK)
-					draw_rect(Rect2(r.position.x, r.end.y - 3, r.size.x * maxf(0.0, f), 3), THEIRS)
+			if side >= 0 and fight.is_frozen(side, p):
+				draw_rect(r, Color(FROST, 0.45))
 			if p == sel_cell:
 				draw_rect(r, PICK, false, 2.0)
 
@@ -281,18 +277,17 @@ func _fight(S: Vector2) -> void:
 		if fight.core_hurt[s] < 0.12:
 			col = PICK
 		draw_rect(Rect2(x + (0.0 if s == 1 else w * (1.0 - f)), 30, w * f, 12), col)
-	_board(a, oa, c, "", fight.hp[0], fight.fired[0], fight.hurt[0])
-	_board(e, oe, c, "", fight.hp[1], fight.fired[1], fight.hurt[1])
-	# Hits in flight: a small square from the striker to what it hits.
+		# Its shield, underneath.
+		var g: float = fight.shield[s] / Fight.SHIELD_MAX
+		if g > 0.0:
+			draw_rect(Rect2(x + (0.0 if s == 1 else w * (1.0 - g)), 44, w * g, 4), Color("#a9c08a"))
+	_board(a, oa, c, "", 0)
+	_board(e, oe, c, "", 1)
+	# Strikes in flight: a small square from the word to the other board's health.
 	for sh in fight.shots:
 		var o: Vector2 = oa if sh["side"] == 0 else oe
-		var to_o: Vector2 = oe if sh["side"] == 0 else oa
 		var from: Vector2 = o + (Vector2(sh["from"]) + Vector2(0.5, 0.5)) * c
-		var to: Vector2
-		if sh["to"].x < 0:
-			to = Vector2(mid + 16 + 75 if sh["side"] == 0 else mid - 16 - 75, 36)
-		else:
-			to = to_o + (Vector2(sh["to"]) + Vector2(0.5, 0.5)) * c
+		var to := Vector2(mid + 16 + 75 if sh["side"] == 0 else mid - 16 - 75, 36)
 		var k: float = clampf(sh["t"] / 0.3, 0.0, 1.0)
 		var p := from.lerp(to, k)
 		draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), PICK if sh["side"] == 0 else THEIRS)
