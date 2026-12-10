@@ -40,7 +40,9 @@ var run: Run
 var fight: Fight
 var mode := "menu"  # menu, options, camp, fight, over
 var sel_rack := -1
-var sel_cell := Vector2i(-1, -1)
+## No square: hex squares left of the middle have negative coordinates.
+const NO_CELL := Vector2i(-99, -99)
+var sel_cell := NO_CELL
 var speed := 1
 var font: Font
 var seed_value := -1
@@ -177,7 +179,7 @@ func _start_fight() -> void:
 	if run.board.cells.is_empty():
 		return
 	sel_rack = -1
-	sel_cell = Vector2i(-1, -1)
+	sel_cell = NO_CELL
 	fight = Fight.new(run.board, run.enemy, seed_value)
 	run.start_round()
 	mode = "fight"
@@ -203,7 +205,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if not drag["moving"] and e.position.distance_to(drag["from"]) > 8.0:
 				drag["moving"] = true
 				sel_rack = -1
-				sel_cell = Vector2i(-1, -1)
+				sel_cell = NO_CELL
 		return
 	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
 		return
@@ -239,7 +241,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		_end_fight()
 	elif mode == "camp":
 		sel_rack = -1
-		sel_cell = Vector2i(-1, -1)
+		sel_cell = NO_CELL
 
 
 func _act(what: String, arg: Variant) -> void:
@@ -249,7 +251,7 @@ func _act(what: String, arg: Variant) -> void:
 		"reroll":
 			run.reroll()
 		"rack":
-			sel_cell = Vector2i(-1, -1)
+			sel_cell = NO_CELL
 			# Tapping a picked bend again turns it.
 			if sel_rack == arg and run.turn_rack(arg):
 				return
@@ -260,27 +262,27 @@ func _act(what: String, arg: Variant) -> void:
 				sel_rack = -1
 				if sel_cell == c and run.turn_bend(c):
 					return
-				sel_cell = Vector2i(-1, -1) if sel_cell == c else c
+				sel_cell = NO_CELL if sel_cell == c else c
 			elif sel_rack >= 0:
 				var before := _word_keys()
 				if run.place(sel_rack, c):
 					sel_rack = -1
 					_orient_new(before)
-			elif sel_cell.x >= 0:
+			elif sel_cell != NO_CELL:
 				var before := _word_keys()
 				if run.move(sel_cell, c):
-					sel_cell = Vector2i(-1, -1)
+					sel_cell = NO_CELL
 					_orient_new(before)
 		"take_back":
 			run.take_back(sel_cell)
-			sel_cell = Vector2i(-1, -1)
+			sel_cell = NO_CELL
 		"delete":
-			if sel_cell.x >= 0:
+			if sel_cell != NO_CELL:
 				run.delete(sel_cell)
 			elif sel_rack >= 0:
 				run.delete_rack(sel_rack)
 			sel_rack = -1
-			sel_cell = Vector2i(-1, -1)
+			sel_cell = NO_CELL
 		"grow":
 			run.grow(arg == 1)
 		"fight":
@@ -348,7 +350,7 @@ func _held_is(action: String, arg: Variant) -> bool:
 
 ## Lets go of a held tile at c: onto an empty square, or onto the rack.
 func _drop(d: Dictionary, c: Vector2) -> void:
-	var target := Vector2i(-1, -1)
+	var target := NO_CELL
 	for b in buttons:
 		if b[1] == "cell" and (b[0] as Rect2).has_point(c):
 			target = b[2]
@@ -356,15 +358,15 @@ func _drop(d: Dictionary, c: Vector2) -> void:
 	var before := _word_keys()
 	match d["action"]:
 		"buy":
-			if target.x >= 0:
+			if target != NO_CELL:
 				run.buy_to(d["arg"], target)
 			elif to_rack:
 				run.buy(d["arg"])
 		"rack":
-			if target.x >= 0:
+			if target != NO_CELL:
 				run.place(d["arg"], target)
 		"cell":
-			if target.x >= 0:
+			if target != NO_CELL:
 				run.move(d["arg"], target)
 			elif to_rack:
 				run.take_back(d["arg"])
@@ -773,7 +775,7 @@ func _camp(S: Vector2) -> void:
 	var b := run.board
 	var g := run.grow_cost()
 	var full := run.rack.size() >= Run.RACK
-	var selected := sel_rack >= 0 or sel_cell.x >= 0
+	var selected := sel_rack >= 0 or sel_cell != NO_CELL
 	if S.x > S.y:
 		# Landscape: the board on the left, the shop on the right, the rack along the bottom.
 		var sx := maxf(320.0, S.x - 326.0)
