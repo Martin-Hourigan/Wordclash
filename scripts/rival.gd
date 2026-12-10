@@ -24,6 +24,7 @@ var gold := Run.START_GOLD
 var rack: Array[String] = []
 var board := Board.new()
 var grown := 0
+var grow_off := 0
 var rng := RandomNumberGenerator.new()
 
 
@@ -43,12 +44,11 @@ func turn() -> void:
 			if not _place_best():
 				break
 	# Out of room: a bigger board, if it can afford one.
-	if board.cells.size() >= board.capacity() / 2 and gold >= Run.GROW + Run.GROW_STEP * grown:
-		var column := board.rows > board.cols
-		var cost := Run.GROW + Run.GROW_STEP * grown
-		if _grow(column):
-			gold -= cost
-			grown += 1
+	var cost := Run.grow_price(grown, grow_off)
+	if board.cells.size() >= board.capacity() / 2 and gold >= cost and board.grow():
+		gold -= cost
+		grown += 1
+		grow_off = 0
 
 
 func alive() -> bool:
@@ -57,21 +57,7 @@ func alive() -> bool:
 
 func result(won: bool) -> void:
 	gold += Run.WIN_GOLD if won else Run.LOSE_GOLD
-
-
-## Its front column is column 0, so a new column goes on at the right.
-func _grow(column: bool) -> bool:
-	if board.hex:
-		return board.grow(true)
-	if column:
-		if board.cols >= Board.MAX_SIZE:
-			return false
-		board.cols += 1
-		return true
-	if board.rows >= Board.MAX_SIZE:
-		return false
-	board.rows += 1
-	return true
+	grow_off += 1
 
 
 ## Buys from a fresh shop: vowels first if it's short of them, then the cheaper

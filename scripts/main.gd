@@ -55,6 +55,7 @@ var hex_mode := false  # this run's board is hexes
 var view_turn := 0  # your hex board, turned this many sixths round (any whole number)
 var shown_turn := 0.0  # the angle it's drawn at, catching up
 var orient_words := true  # turn the board so a new or picked word reads left to right
+var endless := true  # after a win, carry on against the same rivals
 var show_words := false
 var words_t := 0.0  # the word list sliding out, 0-1
 var sel_word := ""  # the picked word's key
@@ -140,6 +141,7 @@ func _load_settings() -> void:
 	_set_theme(int(cfg.get_value("look", "theme", 0)))
 	rotate_mode = str(cfg.get_value("look", "rotation", "AUTO"))
 	orient_words = bool(cfg.get_value("look", "orient", true))
+	endless = bool(cfg.get_value("play", "endless", true))
 	if not rotate_mode in ROTATIONS:
 		rotate_mode = "AUTO"
 	_apply_rotation()
@@ -150,6 +152,7 @@ func _save_settings() -> void:
 	cfg.set_value("look", "theme", theme_i)
 	cfg.set_value("look", "rotation", rotate_mode)
 	cfg.set_value("look", "orient", orient_words)
+	cfg.set_value("play", "endless", endless)
 	cfg.save(SETTINGS)
 
 
@@ -284,18 +287,28 @@ func _act(what: String, arg: Variant) -> void:
 			sel_rack = -1
 			sel_cell = NO_CELL
 		"grow":
-			run.grow(arg == 1)
+			if run.grow():
+				sel_cell = NO_CELL
 		"fight":
 			_start_fight()
 		"speed":
 			speed = {1: 2, 2: 4, 4: 1}[speed]
 		"again":
 			run = Run.new(seed_value, run.board.hex)
+			run.endless = endless
 			mode = "camp"
+		"keep_going":
+			run.keep_going()
+			mode = "camp"
+		"endless":
+			endless = arg
+			run.endless = endless
+			_save_settings()
 		"play":
 			var hex: bool = arg
 			if run.over() or run.board.hex != hex:
 				run = Run.new(seed_value, hex)
+				run.endless = endless
 				fight = null
 				view_turn = 0
 			mode = "fight" if fight != null else "camp"
@@ -432,16 +445,10 @@ func _board_buttons(r: Rect2) -> void:
 		_button(Rect2(r.end.x - 76, r.position.y, 76, r.size.y), "TURN", "turn")
 
 
-## +ROW and +COLUMN, or on hexes +SIDE (the next side of the next ring).
+## +SIDE: the board's next piece, clockwise.
 func _grow_buttons(r: Rect2) -> void:
-	var b := run.board
 	var g := run.grow_cost()
-	if b.hex:
-		_button(Rect2(r.position, Vector2(r.size.x * 0.5, r.size.y)), "+SIDE %d" % g, "grow", 1, run.gold >= g and b.ring < Board.HEX_MAX_RING)
-		return
-	var w := (r.size.x - 6.0) * 0.5
-	_button(Rect2(r.position, Vector2(w, r.size.y)), "+ROW %d" % g, "grow", 0, run.gold >= g and b.rows < Board.MAX_SIZE)
-	_button(Rect2(r.position.x + w + 6, r.position.y, w, r.size.y), "+COLUMN %d" % g, "grow", 1, run.gold >= g and b.cols < Board.MAX_SIZE)
+	_button(Rect2(r.position, Vector2(r.size.x * 0.5, r.size.y)), "+SIDE %d" % g, "grow", 0, run.gold >= g and run.board.can_grow())
 
 
 ## The words on your board and what each does, sliding out over r from the
@@ -764,6 +771,10 @@ func _options(S: Vector2) -> void:
 	_text("TURN WORDS TO READ ACROSS", Vector2(x, y), 15)
 	_button(Rect2(x, y + 10, 92, 32), "ON", "orient", true, true, PICK if orient_words else PAPER)
 	_button(Rect2(x + 98, y + 10, 92, 32), "OFF", "orient", false, true, PAPER if orient_words else PICK)
+	y += 70.0
+	_text("ENDLESS AFTER A WIN", Vector2(x, y), 15)
+	_button(Rect2(x, y + 10, 92, 32), "ON", "endless", true, true, PICK if endless else PAPER)
+	_button(Rect2(x + 98, y + 10, 92, 32), "OFF", "endless", false, true, PAPER if endless else PICK)
 	_button(Rect2(S.x - 116, S.y - 50, 100, 36), "BACK", "menu")
 
 
@@ -940,6 +951,11 @@ func _over(S: Vector2) -> void:
 	_text("YOU WIN" if place == 1 else "THE RUN IS OVER", Vector2(0, S.y * 0.5 - 30), 26, PAPER, HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	var nth: String = {1: "1ST", 2: "2ND", 3: "3RD"}.get(place, "%dTH" % place)
 	_text("%s OF %d" % [nth, Run.RIVALS + 1], Vector2(0, S.y * 0.5 - 8), 14, PAPER, HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	if place == 1 and run.endless:
+		_button(Rect2(S.x * 0.5 - 159, S.y * 0.5 + 6, 102, 30), "KEEP GOING", "keep_going", 0, true, PICK)
+		_button(Rect2(S.x * 0.5 - 51, S.y * 0.5 + 6, 102, 30), "AGAIN", "again")
+		_button(Rect2(S.x * 0.5 + 57, S.y * 0.5 + 6, 102, 30), "MENU", "menu")
+		return
 	_button(Rect2(S.x * 0.5 - 126, S.y * 0.5 + 6, 120, 30), "AGAIN", "again", 0, true, PICK)
 	_button(Rect2(S.x * 0.5 + 6, S.y * 0.5 + 6, 120, 30), "MENU", "menu")
 

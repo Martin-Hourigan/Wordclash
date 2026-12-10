@@ -15,8 +15,8 @@ const SHOP_SIZE := 6
 const REROLL := 1
 const WIN_GOLD := 8
 const LOSE_GOLD := 6
-const GROW := 5  # the first extra row or column; each one after costs GROW_STEP more
-const GROW_STEP := 2
+const GROW := 5  # the first +SIDE; each one after costs GROW_STEP more
+const GROW_STEP := 2  # and every round it gets 1 cheaper, down to 0, until bought
 
 var gold := START_GOLD
 var lives := LIVES
@@ -31,6 +31,8 @@ var met: Array[int] = []  # rivals you've met since you last met them all
 var ghost: Board  # the last board knocked out, for whoever's left without a fight
 var lost := 0  # lives your last fight cost
 var grown := 0
+var grow_off := 0  # rounds since you last grew: that much off the price
+var endless := false  # after a win, everyone comes back and the run goes on
 var others: Thread  # the rest of the lobby's round, played while you fight
 var lobby_rng := RandomNumberGenerator.new()
 var enemy: Board:
@@ -155,20 +157,26 @@ func delete_rack(i: int) -> void:
 		rack.remove_at(i)
 
 
+static func grow_price(times: int, off: int) -> int:
+	return maxi(0, GROW + GROW_STEP * times - off)
+
+
 func grow_cost() -> int:
-	return GROW + GROW_STEP * grown
+	return grow_price(grown, grow_off)
 
 
-func grow(column: bool) -> bool:
-	if gold < grow_cost() or not board.grow(column):
+func grow() -> bool:
+	var cost := grow_cost()
+	var shift := board.grow_shift()
+	if gold < cost or not board.grow():
 		return false
-	if column and not board.hex:
-		var moved := {}
-		for p in fresh:
-			moved[p + Vector2i(1, 0)] = true
-		fresh = moved
-	gold -= grow_cost()
+	var moved := {}
+	for p in fresh:
+		moved[p + shift] = true
+	fresh = moved
+	gold -= cost
 	grown += 1
+	grow_off = 0
 	return true
 
 
@@ -225,6 +233,7 @@ func result(won: bool) -> void:
 	lost = 0 if won else cost
 	lives -= lost
 	gold += WIN_GOLD if won else LOSE_GOLD
+	grow_off += 1
 	round_no += 1
 	if over():
 		return
@@ -283,6 +292,18 @@ func _next_foe() -> void:
 		fresh = alive.filter(func(i): return i != foe or alive.size() == 1)
 	foe = fresh[rng.randi() % fresh.size()]
 	met.append(foe)
+
+
+## Endless: after a win, every rival comes back with full lives and its board,
+## and carries on building.
+func keep_going() -> void:
+	for r in rivals:
+		r.lives = LIVES
+		r.last_foe = -1
+	ghost = null
+	met.clear()
+	restock()
+	_next_foe()
 
 
 func over() -> bool:

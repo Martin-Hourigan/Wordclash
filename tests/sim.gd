@@ -74,9 +74,20 @@ func _initialize() -> void:
 	check(Fight.list(bd).size() == 1, "a bend doesn't strike on its own", str(Fight.list(bd).size()))
 	var hg := Board.new(5, 5, true)
 	check(hg.capacity() == 19, "a hex board starts as a hexagon of 19", str(hg.capacity()))
-	for i in 6:
-		hg.grow(true)
-	check(hg.capacity() == 37 and hg.ring == 3, "six sides make the next ring", str(hg.capacity()))
+	var pieces := []
+	for i in 7:
+		var before := hg.capacity()
+		hg.grow()
+		pieces.append(hg.capacity() - before)
+		for p in hg.spaces:
+			var near := 0
+			for d in Board.HEX_DIRS:
+				if hg.spaces.has(p + d):
+					near += 1
+			if near < 3:
+				check(false, "no hex with only two neighbours", "%s after piece %d" % [p, i])
+	check(pieces == [2, 3, 3, 3, 3, 3, 1], "the next ring goes 2, then 3s, then 1", str(pieces))
+	check(hg.capacity() == 37 and hg.ring == 3, "seven pieces make the next ring", str(hg.capacity()))
 	var hr := Rival.new(4, true)
 	for k in 4:
 		hr.turn()
@@ -86,8 +97,9 @@ func _initialize() -> void:
 		for q in w["cells"]:
 			hin[q] = true
 	check(hr.board.cells.size() > 4 and hin.size() == hr.board.cells.size(), "a hex rival spells real words", str(hr.board.cells))
-	# Growing: a column goes on at the back, letters move with it.
-	check(b.grow(true) and b.cols == 6 and b.cells.get(Vector2i(1, 0)) == "C", "a new column at the back")
+	# Growing clockwise: a row on top (letters move down), then a column at the right.
+	check(b.grow() and b.rows == 6 and b.cells.get(Vector2i(0, 1)) == "C", "a new row on top")
+	check(b.grow() and b.cols == 6 and b.cells.get(Vector2i(0, 1)) == "C", "then a column at the right")
 	# Shop and rack.
 	var run := Run.new(1)
 	var g := run.gold
@@ -103,7 +115,10 @@ func _initialize() -> void:
 	run.delete(Vector2i(2, 2))
 	check(run.board.cells.is_empty(), "deleting it")
 	run.gold = 100
-	check(run.grow(false) and run.board.rows == 6 and run.grow_cost() > Run.GROW, "buying a row costs more each time")
+	check(run.grow() and run.board.rows == 6 and run.grow_cost() > Run.GROW, "growing costs more each time")
+	var price := run.grow_cost()
+	run.result(true)
+	check(run.grow_cost() == price - 1, "and 1 less each round", str(run.grow_cost()))
 	# The rival buys letters and spells real words, more of them as it goes.
 	for i in 4:
 		var rv := Rival.new(i)
@@ -161,6 +176,9 @@ func _initialize() -> void:
 		lob.result(rounds % 2 == 0)
 		rounds += 1
 	check(lob.over(), "the lobby ends", str(rounds))
+	if lob.lives > 0:
+		lob.keep_going()
+		check(not lob.over() and lob.alive_rivals().size() == Run.RIVALS, "endless: everyone comes back")
 	print("lobby: %d rounds, place %d" % [rounds, lob.finish()])
 	check(Run.new(1).loss_cost() == 1, "a first-round loss costs one life")
 	var losses := 0

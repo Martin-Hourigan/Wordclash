@@ -3,8 +3,12 @@ extends RefCounted
 ## A grid of letters. Words read left to right along rows and top to bottom
 ## down columns, as on a word-tile board. A run of letters that isn't a word
 ## counts the words inside it (YGO: a loose Y, then GO); the rest are loose.
-## A hex board: a hexagon of hexes (axial coordinates, the middle at 0,0) that
-## grows a side at a time into the next ring. Words run along three lines,
+## Boards grow clockwise. Squares: a row on top, a column at the right, a row
+## at the bottom, a column at the left, and round again. A hex board: a hexagon
+## of hexes (axial coordinates, the middle at 0,0) that grows round the next
+## ring in pieces: first the middle of the top edge, then clockwise a corner
+## and the edge after it at a time, then the last corner, so no hex ever has
+## only two neighbours. Words run along three lines,
 ## read either way; a line of letters is one word however it reads (a
 ## palindrome counts once).
 ## Bends (hexes only) have no letter: a word runs into one through one of its
@@ -27,7 +31,7 @@ var rows := 5
 var hex := false
 var spaces := {}  # hexes: the board's spaces
 var ring := HEX_RING  # hexes: the last full ring
-var sides := 0  # hexes: sides of the next ring added so far
+var sides := 0  # hexes: pieces of the next ring added so far; squares: times grown
 var cells := {}  # square (col, row) or hex (axial) -> letter
 
 
@@ -115,37 +119,61 @@ func place(p: Vector2i, l: String) -> bool:
 	return true
 
 
-## Squares: a column added at the back, or a row at the bottom. Hexes: the
-## next side of the next ring out.
-func grow(column: bool) -> bool:
+func can_grow() -> bool:
+	return ring < HEX_MAX_RING if hex else sides < 2 * (MAX_SIZE - 5)
+
+
+## How far the letters move when the board next grows (squares on the top or left).
+func grow_shift() -> Vector2i:
 	if hex:
-		if ring >= HEX_MAX_RING:
-			return false
-		# Round the next ring, side by side: from its bottom-left corner.
-		var round_dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
-		var p := Vector2i(-1, 1) * (ring + 1)
-		for i in sides:
-			p += round_dirs[i] * (ring + 1)
-		for j in ring + 1:
+		return Vector2i.ZERO
+	return [Vector2i(0, 1), Vector2i.ZERO, Vector2i.ZERO, Vector2i(1, 0)][sides % 4]
+
+
+## The next ring out, clockwise from the top edge's left corner.
+func _next_ring() -> Array[Vector2i]:
+	var n := ring + 1
+	var out: Array[Vector2i] = []
+	var p := Vector2i(0, -n)
+	for d in HEX_DIRS:
+		for j in n:
+			out.append(p)
+			p += d
+	return out
+
+
+## The next piece clockwise: on squares a side, on hexes a piece of the next ring.
+func grow() -> bool:
+	if not can_grow():
+		return false
+	if hex:
+		var n := ring + 1
+		var around := _next_ring()
+		var piece: Array[Vector2i] = []
+		if sides == 0:
+			piece = around.slice(1, n)
+		elif sides == 6:
+			piece = [around[0]]
+		else:
+			piece = around.slice(sides * n, sides * n + n)
+		for p in piece:
 			spaces[p] = true
-			p += round_dirs[sides]
 		sides += 1
-		if sides == 6:
+		if sides == 7:
 			ring += 1
 			sides = 0
 		return true
-	if column:
-		if cols >= MAX_SIZE:
-			return false
+	var shift := grow_shift()
+	if shift != Vector2i.ZERO:
 		var moved := {}
 		for p in cells:
-			moved[p + Vector2i(1, 0)] = cells[p]
+			moved[p + shift] = cells[p]
 		cells = moved
-		cols += 1
-	else:
-		if rows >= MAX_SIZE:
-			return false
+	if sides % 2 == 0:
 		rows += 1
+	else:
+		cols += 1
+	sides += 1
 	return true
 
 

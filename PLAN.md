@@ -72,3 +72,9 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 ## Hexagon arena, turning, word list (after 0.7)
 - Asked for: keep bends but switch them off; 2 less gold a round; the hex arena starts as a hexagon; turn the arena (letters go round with it); a list of your words, pull-out, showing what each does, tap one to light it up; a setting that turns the board when you make a word or pick one in the list so it reads left to right.
 - My defaults: wins pay 8, losses 6 (rivals too); the hexagon is 19 hexes (two rings round the middle), +SIDE adds the next side of the next ring (6 sides a ring, up to 4 rings); TURN turns a sixth at a time, letters stay upright, it animates; the turn is only how you see it (words read the same); the WORDS list slides up over the shop in portrait, in from the right in landscape, longest-hitting first, showing damage per strike, how often, freeze/shield/heal; the setting is on by default; on squares there's no turning.
+
+## v0.10: clockwise growth, cheaper each round, endless
+- Martin: growth goes clockwise. Hexes keep the hexagon shape, no hex with only 2 neighbours: a ring goes 2 first, then 3s all the way round (the last piece is the 1 closing corner). Squares clockwise too, one +SIDE button.
+- Martin: the upgrade gets 1 cheaper each round (defaults agreed: down to 0; after buying, the next starts at 5 + 2 per +SIDE bought; rivals the same).
+- Martin: endless after you win, as an option; rivals are kept and keep building.
+- My defaults: growth starts at the top (hex top edge, squares top row); ENDLESS AFTER A WIN is on by default; on KEEP GOING every rival comes back with full lives and its board, and again each time you knock them all out.
