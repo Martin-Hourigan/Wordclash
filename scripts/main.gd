@@ -43,6 +43,8 @@ var sel_rack := -1
 ## No square: hex squares left of the middle have negative coordinates.
 const NO_CELL := Vector2i(-99, -99)
 var sel_cell := NO_CELL
+var spell: Array[int] = []  # condensed: rack letters picked to spell with, in order
+var menu_condensed := false  # the mode picked on the menu, while picking a shape
 var speed := 1
 var font: Font
 var seed_value := -1
@@ -65,7 +67,8 @@ var sel_word := ""  # the picked word's key
 var show_players := false
 var drag := {}  # a tile being held: {action, arg, size, from, at, moving}
 var rack_rect := Rect2()
-var board_box := Rect2()  # where your board is drawn in the shop: drag on it to spin it
+var board_box := Rect2()
+var hex_tilt := 0.0  # while a hex board is part-way round, its hexes lean with it  # where your board is drawn in the shop: drag on it to spin it
 var clock := 0.0
 
 # updates (phones): the latest release on GitHub, downloaded and handed to the installer
@@ -94,7 +97,7 @@ func _ready() -> void:
 		_set_theme(int(flags["theme"]))
 	if flags.has("portrait"):
 		get_window().size = Vector2i(720, 1440)
-	run = Run.new(seed_value, flags.has("hex"))
+	run = Run.new(seed_value, flags.has("hex"), flags.has("condensed"))
 	if flags.has("round"):
 		# Everyone plays the rounds before that one.
 		for i in int(flags["round"]) - 1:
@@ -130,7 +133,7 @@ func _ready() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Update.APK))
 	if OS.get_name() == "Android":
 		_check_update()
-	for f in ["camp", "board", "rack", "round", "hex"]:
+	for f in ["camp", "board", "rack", "round", "hex", "condensed"]:
 		if flags.has(f):
 			mode = "camp"
 	if flags.has("options"):
@@ -183,6 +186,7 @@ func _notification(what: int) -> void:
 
 
 func _start_fight() -> void:
+	spell.clear()
 	sel_rack = -1
 	sel_cell = NO_CELL
 	fight = Fight.new(run.board, run.enemy, seed_value)
@@ -275,7 +279,15 @@ func _act(what: String, arg: Variant) -> void:
 		"buy":
 			run.buy(arg)
 		"reroll":
-			run.reroll()
+			run.reroll(spell)
+		"rack" when run.condensed:
+			sel_cell = NO_CELL
+			if arg in spell:
+				spell.erase(arg)
+			else:
+				spell.append(arg)
+		"unspell":
+			spell.remove_at(arg)
 		"rack":
 			sel_cell = NO_CELL
 			# Tapping a picked bend again turns it.
@@ -289,6 +301,11 @@ func _act(what: String, arg: Variant) -> void:
 				if sel_cell == c and run.turn_bend(c):
 					return
 				sel_cell = NO_CELL if sel_cell == c else c
+			elif run.condensed and _spelled() != "":
+				var before := _word_keys()
+				if run.spell(spell, c):
+					spell.clear()
+					_orient_new(before)
 			elif sel_rack >= 0:
 				var before := _word_keys()
 				if run.place(sel_rack, c):
@@ -317,7 +334,8 @@ func _act(what: String, arg: Variant) -> void:
 		"speed":
 			speed = {1: 2, 2: 4, 4: 1}[speed]
 		"again":
-			run = Run.new(seed_value, run.board.hex)
+			run = Run.new(seed_value, run.board.hex, run.condensed)
+			spell.clear()
 			run.endless = endless
 			mode = "camp"
 		"keep_going":
@@ -327,10 +345,14 @@ func _act(what: String, arg: Variant) -> void:
 			endless = arg
 			run.endless = endless
 			_save_settings()
+		"mode":
+			menu_condensed = arg
+			mode = "shape"
 		"play":
 			var hex: bool = arg
-			if run.over() or run.board.hex != hex:
-				run = Run.new(seed_value, hex)
+			if run.over() or run.board.hex != hex or run.condensed != menu_condensed:
+				run = Run.new(seed_value, hex, menu_condensed)
+				spell.clear()
 				run.endless = endless
 				fight = null
 				view_turn = 0
@@ -369,7 +391,7 @@ func _can_drag(action: String, arg: Variant) -> bool:
 		"buy":
 			return run.shop[arg] != "" and run.gold >= Letters.price(run.shop[arg])
 		"rack":
-			return true
+			return not run.condensed
 		"cell":
 			return run.fresh.has(arg)
 	return false
@@ -523,12 +545,14 @@ func _end_fight() -> void:
 
 func _draw() -> void:
 	buttons.clear()
-	hex_mode = run.board.hex and mode != "menu" and mode != "options"
+	hex_mode = run.board.hex and not mode in ["menu", "options", "shape"]
 	var S := get_viewport_rect().size
 	draw_rect(Rect2(Vector2.ZERO, S), BG)
 	match mode:
 		"menu":
 			_menu(S)
+		"shape":
+			_shape_menu(S)
 		"options":
 			_options(S)
 		"camp":
@@ -574,12 +598,12 @@ func _shape(r: Rect2, col: Color, filled := true, width := 2) -> void:
 		draw_polyline(pts, col, width, true)
 
 
-## A hexagon's outline, point up, its corners rounded by bend.
+## A hexagon's outline, point up (leaning by hex_tilt), its corners rounded by bend.
 func _hex_points(c: Vector2, rad: float, bend: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var inward := bend / cos(PI / 6.0)
 	for k in 6:
-		var a := -PI * 0.5 + k * PI / 3.0
+		var a := -PI * 0.5 + k * PI / 3.0 + hex_tilt
 		var ctr := c + Vector2(cos(a), sin(a)) * (rad - inward)
 		for i in 5:
 			var t := a - PI / 6.0 + PI / 3.0 * i / 4.0
@@ -597,7 +621,7 @@ func _tile(r: Rect2, l: String, fill := SPARE, corner := true) -> void:
 		var w := r.size.x * 0.3
 		var ends: Array[Vector2] = []
 		for side in [s.x, s.y]:
-			ends.append(c + Vector2.from_angle(side * PI / 3.0) * r.size.x * 0.5)
+			ends.append(c + Vector2.from_angle(side * PI / 3.0 + hex_tilt) * r.size.x * 0.5)
 		for e in ends:
 			draw_line(c, e, fill, w, true)
 		draw_circle(c, w * 0.5, fill, true, -1.0, true)
@@ -674,6 +698,8 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 	var lay := _layout(b, c, angle)
 	if action == "cell":
 		board_box = Rect2(o, lay["size"])
+	# The hexes turn with the board; the letters on them stay upright.
+	hex_tilt = angle - snappedf(angle, PI / 3.0) if b.hex else 0.0
 	if not b.hex:
 		draw_rect(Rect2(o - Vector2(2, 2), lay["size"] + Vector2(4, 4)), CELL_LINE)
 	var cols := _colours(b)
@@ -719,6 +745,7 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 			_shape(t, Color(FROST, 0.45))
 		if p == sel_cell:
 			_shape(t.grow(1), PICK, false, 3)
+	hex_tilt = 0.0
 
 
 ## Joins two neighbouring tiles: a neck between them that curves out into
@@ -765,11 +792,25 @@ func _menu(S: Vector2) -> void:
 	var w := 200.0
 	var x := (S.x - w) * 0.5
 	var y := y0 + c + 30.0
-	_button(Rect2(x, y, w, 40), "PLAY SQUARES", "play", false, true, PICK)
-	_button(Rect2(x, y + 48, w, 40), "PLAY HEXES", "play", true, true, PICK)
+	_button(Rect2(x, y, w, 40), "CLASSIC", "mode", false, true, PICK)
+	_button(Rect2(x, y + 48, w, 40), "CONDENSED", "mode", true, true, PICK)
 	_button(Rect2(x, y + 98, w, 34), "OPTIONS", "options")
 	_button(Rect2(x, y + 142, w, 34), update_label(), "update")
 	_text("v" + str(ProjectSettings.get_setting("application/config/version")), Vector2(0, S.y - 10), 11, PAPER_DARK, HORIZONTAL_ALIGNMENT_CENTER, S.x)
+
+
+## After the mode, the shape. Condensed is squares only for now.
+func _shape_menu(S: Vector2) -> void:
+	var w := 200.0
+	var x := (S.x - w) * 0.5
+	var y := floorf(S.y * 0.3)
+	_text("CONDENSED" if menu_condensed else "CLASSIC", Vector2(0, y - 16), 18, PAPER, HORIZONTAL_ALIGNMENT_CENTER, S.x)
+	_button(Rect2(x, y, w, 40), "SQUARES", "play", false, true, PICK)
+	if menu_condensed:
+		_button(Rect2(x, y + 48, w, 40), "HEXES", "none", 0, false)
+	else:
+		_button(Rect2(x, y + 48, w, 40), "HEXES", "play", true, true, PICK)
+	_button(Rect2(x, y + 98, w, 34), "BACK", "menu")
 
 
 func _options(S: Vector2) -> void:
@@ -820,10 +861,13 @@ func _camp(S: Vector2) -> void:
 	if S.x > S.y:
 		# Landscape: the board on the left, the shop on the right, the rack along the bottom.
 		var sx := maxf(320.0, S.x - 326.0)
-		var c := _fit(b, sx - 30.0, S.y - 128.0, 46.0, _my_turn())
+		var c := _fit(b, sx - 30.0, S.y - 128.0, 64.0 if run.condensed else 46.0, _my_turn())
 		_board(b, Vector2(12, 32), c, "cell", -1, shown_turn)
 		_board_buttons(Rect2(12, S.y - 86, 160, 28))
-		_shop(Vector2(sx, 32), 38.0, 42.0, Rect2(sx + Run.SHOP_SIZE * 42, 32, 62, 38), full)
+		if run.condensed:
+			_spell_row(Vector2(sx, 32), 42.0, Rect2(S.x - 70, 32, 62, 38))
+		else:
+			_shop(Vector2(sx, 32), 38.0, 42.0, Rect2(sx + Run.SHOP_SIZE * 42, 32, 62, 38), full)
 		_grow_buttons(Rect2(sx, 78, 206, 26))
 		_standings(Vector2(sx, 116), minf(314.0, S.x - sx - 8), floorf(minf(22.0, (S.y - 176.0) / (Run.RIVALS + 1))))
 		var ry := S.y - 46
@@ -842,12 +886,15 @@ func _camp(S: Vector2) -> void:
 	_button(Rect2(S.x - 92, 30, 84, 24), "PLAYERS", "players")
 	var top := 62.0
 	var bottom := sy - 44.0
-	var c := _fit(b, S.x - 20.0, bottom - top, 48.0, _my_turn())
+	var c := _fit(b, S.x - 20.0, bottom - top, 72.0 if run.condensed else 48.0, _my_turn())
 	var e := _extent(b, c, _my_turn())
 	var o := Vector2(floorf((S.x - e.x) * 0.5), floorf(top + (bottom - top - e.y) * 0.5))
 	_board(b, o, c, "cell", -1, shown_turn)
 	_board_buttons(Rect2(8, sy - 38, S.x - 16, 28))
-	_shop(Vector2(8, sy), 40.0, 44.0, Rect2(8 + Run.SHOP_SIZE * 44, sy, S.x - 16 - Run.SHOP_SIZE * 44, 40), full)
+	if run.condensed:
+		_spell_row(Vector2(8, sy), 44.0, Rect2(S.x - 80, sy, 72, 40))
+	else:
+		_shop(Vector2(8, sy), 40.0, 44.0, Rect2(8 + Run.SHOP_SIZE * 44, sy, S.x - 16 - Run.SHOP_SIZE * 44, 40), full)
 	_grow_buttons(Rect2(8, gy, 228, 30))
 	if selected:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
@@ -891,6 +938,35 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 	_button(rr, "REROLL %d" % Run.REROLL, "reroll", 0, run.gold >= Run.REROLL)
 
 
+## Condensed: the word being spelled, from o; lit when it's a word (then tap
+## an empty square to put its first letter there). REROLL in rr.
+func _spell() -> String:
+	var w := ""
+	for i in spell:
+		w += run.rack[i]
+	return w
+
+
+func _spelled() -> String:
+	var w := _spell()
+	return w if Letters.is_word(w) else ""
+
+
+func _spell_row(o: Vector2, step: float, rr: Rect2) -> void:
+	step = minf(step, (rr.position.x - o.x) / Run.RACK)
+	var size := step - 4.0
+	var box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step + 4, size + 8))
+	_round(box, CELL)
+	if _spelled() != "":
+		_round(box, PICK, false, 2)
+	for k in spell.size():
+		var r := Rect2(o.x + k * step, o.y, size, size)
+		_tile(r, run.rack[spell[k]])
+		buttons.append([r, "unspell", k])
+	var cost := run.reroll_cost()
+	_button(rr, "REROLL" if cost == 0 else "REROLL %d" % cost, "reroll", 0, run.gold >= cost)
+
+
 func _rack(o: Vector2, size: float, step: float) -> void:
 	var r_box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step - step + size + 8, size + 8))
 	rack_rect = r_box
@@ -903,6 +979,9 @@ func _rack(o: Vector2, size: float, step: float) -> void:
 		buttons.append([r_box, "take_back", 0])
 	for i in run.rack.size():
 		var r := Rect2(o.x + i * step, o.y, size, size)
+		if i in spell:
+			buttons.append([r, "rack", i])
+			continue
 		if _held_is("rack", i):
 			buttons.append([r, "rack", i])
 			continue

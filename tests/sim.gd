@@ -36,11 +36,12 @@ func _initialize() -> void:
 	check(_texts(b) == ["CAT", "CAT"], "CAT across and down, XQ not a word", str(_texts(b)))
 	check(_texts(_board("YGO")) == ["GO"], "YGO: a loose Y, then GO", str(_texts(_board("YGO"))))
 	check(_texts(_board("CATS")) == ["CATS"], "a whole word stays whole", str(_texts(_board("CATS"))))
-	# A letter counts only for its longest word.
+	# A shared letter counts for both words it's in.
 	b = _board("CATS./A..../T....")
-	var ws := b.words()
-	var best := Board.longest(ws)
-	check(ws[best[Vector2i(0, 0)]]["text"] == "CATS", "the shared C counts for CATS, not CAT")
+	var hits := {}
+	for k in Fight.list(b):
+		hits[k["text"]] = k["dmg"]
+	check(hits.size() == 2 and is_equal_approx(hits["CAT"], 4.0 * Letters.length_bonus(3)), "the shared C counts for CATS and CAT", str(hits))
 	check(Letters.length_bonus(2) < Letters.length_bonus(3) and Letters.length_bonus(6) < 2.0, "longer words hit harder, but not by length times")
 	# Hexes: three lines, read either way; a palindrome is one word.
 	var hx := Board.new(5, 5, true)
@@ -71,7 +72,8 @@ func _initialize() -> void:
 	bd.place(bd.step(Vector2i(0, 0), Board.HEX_DIRS[2]), "T")
 	check(_texts(bd) == ["AT", "CAT"], "a word round a sharp bend", str(_texts(bd)))
 	check(Board.turned("S5") == "S0", "turning a bend goes round")
-	check(Fight.list(bd).size() == 1, "a bend doesn't strike on its own", str(Fight.list(bd).size()))
+	# Round a sharp bend the letters either side touch: CAT, and AT straight across.
+	check(Fight.list(bd).size() == 2, "a bend doesn't strike on its own", str(Fight.list(bd).size()))
 	var hg := Board.new(5, 5, true)
 	check(hg.capacity() == 19, "a hex board starts as a hexagon of 19", str(hg.capacity()))
 	var pieces := []
@@ -181,6 +183,26 @@ func _initialize() -> void:
 		check(not lob.over() and lob.alive_rivals().size() == Run.RIVALS, "endless: everyone comes back")
 	print("lobby: %d rounds, place %d" % [rounds, lob.finish()])
 	check(Run.new(1).loss_cost() == 1, "a first-round loss costs one life")
+	# Condensed: a free rack of seven, a word puts its first letter down and
+	# strikes as the whole word; one free reroll a round.
+	var cd := Run.new(3, false, true)
+	check(cd.rack.size() == Run.RACK and cd.board.cols == 3 and cd.shop.is_empty(), "condensed: seven free letters, a 3x3 board", str(cd.rack))
+	cd.rack.assign(["C", "A", "T", "S", "E", "E", "E"])
+	check(not cd.spell([2, 0, 1], Vector2i(1, 1)) and cd.board.cells.is_empty(), "condensed: TCA isn't a word, nothing goes down")
+	check(cd.spell([0, 1, 2, 3], Vector2i(0, 0)) and cd.board.cells[Vector2i(0, 0)] == "C" and cd.rack.size() == 3, "condensed: CATS puts down its C", str(cd.rack))
+	var tile_hit := 0.0
+	for k in Fight.list(cd.board):
+		tile_hit = k["dmg"]
+	check(is_equal_approx(tile_hit, Fight._striker("", "CATS", [])["dmg"]), "condensed: the C strikes as CATS", str(tile_hit))
+	check(cd.take_back(Vector2i(0, 0)) and cd.rack.size() == 7 and cd.board.cells.is_empty(), "condensed: taking it back returns the whole word")
+	var g0 := cd.gold
+	check(cd.reroll([0]) and cd.gold == g0 and cd.rack[0] == "E", "condensed: the first reroll is free and keeps picked letters")
+	check(cd.reroll_cost() == Run.REROLL, "condensed: the next reroll costs")
+	var crv := Rival.new(9, false, true)
+	for k in 3:
+		crv.turn()
+		crv.result(true)
+	check(crv.board.cells.size() > 0 and crv.board.source.size() == crv.board.cells.size(), "condensed: a rival spells and places first letters", str(crv.board.source))
 	var saver := Run.new(2)
 	check(Fight.new(saver.board, saver.enemy, 1).play_out() == 1, "an empty board can fight (and loses)")
 	var losses := 0

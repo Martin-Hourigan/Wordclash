@@ -5,6 +5,8 @@ extends RefCounted
 ## hit harder, long ones freeze one of the other side's words for a moment,
 ## round ones shield your board, loops heal it, Q makes the word quicker.
 ## Letters in no word strike on their own for a little plain damage.
+## Condensed: a letter spelled from a word strikes as that whole word, as well
+## as in any words it makes on the board.
 
 const EVERY := 3.0  # seconds between a word's strikes
 const CORE := 60.0  # each board's health
@@ -38,39 +40,42 @@ func _init(a: Board, b: Board, seed_value := -1) -> void:
 
 
 ## Who strikes on a board, and with what: [{key, cells, dmg, every, freeze,
-## guard, heal}]. A letter only counts for the longest word it's in.
+## guard, heal}]. A letter counts for every word it's in, across each of its
+## lines (a line's own letters are already one word: HIS, not HI and HIS).
 static func list(b: Board) -> Array:
 	var out := []
 	var ws := b.words()
 	var best := Board.longest(ws)
-	for i in ws.size():
-		var w: Dictionary = ws[i]
-		var k := {"key": key_of(w), "text": w["text"], "cells": w["cells"],
-			"dmg": 0.0, "every": EVERY, "freeze": 0.0, "guard": 0.0, "heal": 0.0}
-		for p in w["cells"]:
-			if best.get(p, -1) != i:
-				continue
-			var l: String = b.cells[p]
-			k["dmg"] += Letters.hit(l)
-			match Letters.SHAPE[l]:
-				"long":
-					k["freeze"] += Letters.FREEZE
-				"round":
-					k["guard"] += Letters.GUARD
-				"loop":
-					k["heal"] += Letters.HEAL
-				"q":
-					k["every"] = EVERY * 0.5
-		if k["dmg"] <= 0.0:
-			continue
-		k["dmg"] *= Letters.length_bonus(w["text"].length())
-		out.append(k)
+	for w in ws:
+		out.append(_striker(key_of(w), w["text"], w["cells"]))
 	for p in b.cells:
+		if b.source.has(p):
+			out.append(_striker("tile%s" % p, b.source[p], [p]))
+			continue
 		if best.has(p) or Board.is_bend(b.cells[p]):
 			continue
 		out.append({"key": "loose%s" % p, "cells": [p], "dmg": Letters.TIER[b.cells[p]] * Letters.LOOSE,
 			"every": EVERY, "freeze": 0.0, "guard": 0.0, "heal": 0.0})
 	return out
+
+
+## A word striking: its letters' hits, times its length bonus, and their shapes.
+static func _striker(key: String, text: String, cells: Array) -> Dictionary:
+	var k := {"key": key, "text": text, "cells": cells,
+		"dmg": 0.0, "every": EVERY, "freeze": 0.0, "guard": 0.0, "heal": 0.0}
+	for l in text:
+		k["dmg"] += Letters.hit(l)
+		match Letters.SHAPE[l]:
+			"long":
+				k["freeze"] += Letters.FREEZE
+			"round":
+				k["guard"] += Letters.GUARD
+			"loop":
+				k["heal"] += Letters.HEAL
+			"q":
+				k["every"] = EVERY * 0.5
+	k["dmg"] *= Letters.length_bonus(text.length())
+	return k
 
 
 ## A word's name, the same in a fight and out of one.

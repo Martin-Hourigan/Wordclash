@@ -4,6 +4,9 @@ extends RefCounted
 ## one of them while the rest fight each other; you meet every rival still in
 ## before meeting one again, and never the same one twice running. A loss costs
 ## more lives the later the round. Last one standing wins.
+## Condensed: no shop. Each round the rack fills up to seven free letters; you
+## spell words from it, and each word puts only its first letter on the board,
+## where it strikes as the whole word. One reroll a round is free.
 ## All numbers are placeholders.
 
 const START_GOLD := 10
@@ -33,6 +36,8 @@ var lost := 0  # lives your last fight cost
 var grown := 0
 var grow_off := 0  # rounds since you last grew: that much off the price
 var endless := false  # after a win, everyone comes back and the run goes on
+var condensed := false
+var free_reroll := true  # condensed: this round's free reroll is still there
 var others: Thread  # the rest of the lobby's round, played while you fight
 var lobby_rng := RandomNumberGenerator.new()
 var enemy: Board:
@@ -41,8 +46,9 @@ var enemy: Board:
 var rng := RandomNumberGenerator.new()
 
 
-func _init(seed_value := -1, hex := false) -> void:
-	board = Board.new(5, 5, hex)
+func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
+	condensed = is_condensed
+	board = Board.new(3, 3, false) if condensed else Board.new(5, 5, hex)
 	if seed_value >= 0:
 		rng.seed = seed_value
 		lobby_rng.seed = seed_value + 1
@@ -52,7 +58,7 @@ func _init(seed_value := -1, hex := false) -> void:
 	restock()
 	var names := {}
 	for i in RIVALS:
-		var rv := Rival.new(seed_value + i * 101 if seed_value >= 0 else -1, hex)
+		var rv := Rival.new(seed_value + i * 101 if seed_value >= 0 else -1, hex, condensed)
 		while rv.name == "" or names.has(rv.name):
 			rv.name = Rival.ADJECTIVES[rng.randi() % Rival.ADJECTIVES.size()] + " " + Rival.NOUNS[rng.randi() % Rival.NOUNS.size()]
 		names[rv.name] = true
@@ -63,6 +69,11 @@ func _init(seed_value := -1, hex := false) -> void:
 
 func restock() -> void:
 	shop.clear()
+	if condensed:
+		while rack.size() < RACK:
+			rack.append(Letters.draw(rng))
+		free_reroll = true
+		return
 	for i in SHOP_SIZE:
 		if board.hex and rng.randf() < Letters.BEND_CHANCE:
 			shop.append(("S" if rng.randf() < 0.5 else "W") + "0")
@@ -94,11 +105,40 @@ func buy_to(i: int, p: Vector2i) -> bool:
 	return true
 
 
-func reroll() -> bool:
-	if gold < REROLL:
+func reroll_cost() -> int:
+	return 0 if condensed and free_reroll else REROLL
+
+
+## Condensed: new letters for the rack's, except the ones being spelled with (keep).
+func reroll(keep: Array = []) -> bool:
+	var cost := reroll_cost()
+	if gold < cost:
 		return false
-	gold -= REROLL
-	restock()
+	gold -= cost
+	if not condensed:
+		restock()
+		return true
+	free_reroll = false
+	for i in rack.size():
+		if not i in keep:
+			rack[i] = Letters.draw(rng)
+	return true
+
+
+## Condensed: spells a word from the rack letters at picks, in order, and puts
+## its first letter on an empty square.
+func spell(picks: Array, p: Vector2i) -> bool:
+	var w := ""
+	for i in picks:
+		w += rack[i]
+	if not Letters.is_word(w) or not board.place(p, w[0]):
+		return false
+	board.source[p] = w
+	var gone := picks.duplicate()
+	gone.sort()
+	for k in range(gone.size() - 1, -1, -1):
+		rack.remove_at(gone[k])
+	fresh[p] = true
 	return true
 
 
@@ -116,6 +156,9 @@ func move(from: Vector2i, to: Vector2i) -> bool:
 	if not fresh.has(from) or not board.place(to, board.cells[from]):
 		return false
 	board.cells.erase(from)
+	if board.source.has(from):
+		board.source[to] = board.source[from]
+		board.source.erase(from)
 	fresh.erase(from)
 	fresh[to] = true
 	return true
@@ -123,9 +166,17 @@ func move(from: Vector2i, to: Vector2i) -> bool:
 
 ## Puts a letter placed since the shop opened back on the rack.
 func take_back(p: Vector2i) -> bool:
-	if not fresh.has(p) or rack.size() >= RACK:
+	if not fresh.has(p):
 		return false
-	rack.append(board.cells[p])
+	if board.source.has(p):
+		# A spelled letter: the whole word goes back.
+		for l in board.source[p]:
+			rack.append(l)
+		board.source.erase(p)
+	elif rack.size() >= RACK:
+		return false
+	else:
+		rack.append(board.cells[p])
 	board.cells.erase(p)
 	fresh.erase(p)
 	return true
@@ -149,6 +200,7 @@ func turn_rack(i: int) -> bool:
 ## Throws a letter away, from the board or the rack. No gold back.
 func delete(p: Vector2i) -> void:
 	board.cells.erase(p)
+	board.source.erase(p)
 	fresh.erase(p)
 
 

@@ -84,3 +84,13 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: you can save your money, so a round can start with nothing bought or placed (FIGHT always on).
 - My defaults: hexes only (squares don't turn); the drag starts anywhere on the board that isn't a tile you can pick up; TURN stays; the spring (TURN_PULL 160, TURN_DAMP 10) also drives TURN and the auto-turn, so they wobble too.
 - Martin: hex growth adds two edges at a time, first is 5 (then 6, then 7 closing the ring; next ring 7, 8, 9).
+
+## Crossing words count; hexes lean while spinning
+- Martin: words that cross (HI across HER and LIEF) count as words too; the old rule was only meant to stop HI + HIS in one line, and a line is already read as one stretch, so it stays HIS. A letter now counts for every word it's in. (Side effect, bends are off anyway: round a sharp bend the touching letters make their own word, and that now counts too.)
+- Martin: mid-spin the hexes must turn with the board, letters upright, so the connectors meet the edges cleanly.
+- Fixed: rivals shuffled with the global random generator, so a seed didn't always play the same (a test failed now and then).
+
+## CONDENSED mode
+- Martin: a mode where you form a word and only its first letter goes on the board; you can make other words with those; each letter does something; condenses the game; start with a smaller field, 3x3, squares. Menu branches: mode, then shape.
+- Martin: you get a full row of letters like a word-tile game, free; one free reroll per turn, each other costs; a reroll only rerolls the letters you haven't taken; spell as many words as the letters allow.
+- My defaults: modes named CLASSIC and CONDENSED (placeholders); HEXES greyed under CONDENSED; the rack tops back up to 7 each round (unused letters stay); a placed letter strikes as the whole word it was spelled from (its hits x length bonus, its letters' freeze/shield/heal) and the letters on the board also make words with each other that strike as normal; tap rack letters to spell (in order, tap again to take one out), the row lights when it's a word, then tap an empty square; extra rerolls cost 1 (REROLL); taking a placed letter back returns its whole word; rivals spell their best word and put its letter where their board hits hardest (one free reroll if they can't spell); the 3x3 board draws bigger (up to 64/72 px a square); +SIDE grows it clockwise up to 9x9.

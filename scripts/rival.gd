@@ -4,6 +4,8 @@ extends RefCounted
 ## and a board that starts empty. Each round it buys letters and places the
 ## best word it can make, across or down, crossing its own letters if that
 ## helps. Its front is its left-hand column, so its words start there.
+## Condensed: it spells its best words from a free rack and puts each first
+## letter where the board hits hardest.
 
 const MOST_WORDS := 4  # words it places in one round at most
 const ADJECTIVES := [
@@ -25,11 +27,13 @@ var rack: Array[String] = []
 var board := Board.new()
 var grown := 0
 var grow_off := 0
+var condensed := false
 var rng := RandomNumberGenerator.new()
 
 
-func _init(seed_value := -1, hex := false) -> void:
-	board = Board.new(5, 5, hex)
+func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
+	condensed = is_condensed
+	board = Board.new(3, 3, false) if condensed else Board.new(5, 5, hex)
 	if seed_value >= 0:
 		rng.seed = seed_value + 7919
 	else:
@@ -38,11 +42,14 @@ func _init(seed_value := -1, hex := false) -> void:
 
 ## One round of shopping and spelling.
 func turn() -> void:
-	for pass_no in 2:
-		_shop()
-		for i in MOST_WORDS:
-			if not _place_best():
-				break
+	if condensed:
+		_spell_turn()
+	else:
+		for pass_no in 2:
+			_shop()
+			for i in MOST_WORDS:
+				if not _place_best():
+					break
 	# Out of room: a bigger board, if it can afford one.
 	var cost := Run.grow_price(grown, grow_off)
 	if board.cells.size() >= board.capacity() / 2 and gold >= cost and board.grow():
@@ -58,6 +65,71 @@ func alive() -> bool:
 func result(won: bool) -> void:
 	gold += Run.WIN_GOLD if won else Run.LOSE_GOLD
 	grow_off += 1
+
+
+## Condensed: fills the rack, spells its best words (one free reroll if it has
+## none), each first letter where the board hits hardest.
+func _spell_turn() -> void:
+	while rack.size() < Run.RACK:
+		rack.append(Letters.draw(rng))
+	var free := true
+	for i in MOST_WORDS:
+		var w := _best_from_rack()
+		if w == "" and free:
+			free = false
+			for k in rack.size():
+				rack[k] = Letters.draw(rng)
+			w = _best_from_rack()
+		if w == "":
+			return
+		var best := Vector2i(-99, -99)
+		var most := -1.0
+		for p in board.all_spaces():
+			if board.cells.has(p):
+				continue
+			var trial := board.copy()
+			trial.cells[p] = w[0]
+			trial.source[p] = w
+			var total := 0.0
+			for k in Fight.list(trial):
+				total += k["dmg"]
+			if total > most:
+				most = total
+				best = p
+		if most < 0.0:
+			return
+		board.cells[best] = w[0]
+		board.source[best] = w
+		for l in w:
+			rack.erase(l)
+
+
+## The hardest-hitting word its rack can spell, or "".
+func _best_from_rack() -> String:
+	var have := _counts("".join(PackedStringArray(rack)))
+	var rack_mask := Letters.mask_of("".join(PackedStringArray(rack)))
+	var best := ""
+	var most := 0.0
+	for e in Letters.entries():
+		var w: String = e[0]
+		if w.length() > rack.size() or e[1] & ~rack_mask != 0:
+			continue
+		var need := _counts(w)
+		var ok := true
+		for i in 26:
+			if need[i] > have[i]:
+				ok = false
+				break
+		if not ok:
+			continue
+		var score := 0.0
+		for l in w:
+			score += Letters.hit(l)
+		score *= Letters.length_bonus(w.length())
+		if score > most:
+			most = score
+			best = w
+	return best
 
 
 ## Buys from a fresh shop: vowels first if it's short of them, then the cheaper
@@ -142,12 +214,12 @@ func _try(w: String) -> bool:
 	if board.hex:
 		# Hexes: anywhere, any line.
 		var all := board.all_spaces()
-		all.shuffle()
+		_shuffle(all)
 		for p in all.slice(0, 20):
 			spots.append([p, ax[rng.randi() % ax.size()]])
 	else:
 		var rows := range(board.rows)
-		rows.shuffle()
+		_shuffle(rows)
 		for y in rows:
 			spots.append([Vector2i(0, y), ax[0]])
 		for x in mini(2, board.cols):
@@ -157,6 +229,14 @@ func _try(w: String) -> bool:
 		if _fits(w, s[0], s[1]):
 			return true
 	return false
+
+
+func _shuffle(a: Array) -> void:
+	for k in range(a.size() - 1, 0, -1):
+		var j := rng.randi() % (k + 1)
+		var t: Variant = a[k]
+		a[k] = a[j]
+		a[j] = t
 
 
 func _fits(w: String, at: Vector2i, axis: Vector2i) -> bool:

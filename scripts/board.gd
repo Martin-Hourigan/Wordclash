@@ -33,6 +33,7 @@ var spaces := {}  # hexes: the board's spaces
 var ring := HEX_RING  # hexes: the last full ring
 var sides := 0  # hexes: pieces of the next ring added so far; squares: times grown
 var cells := {}  # square (col, row) or hex (axial) -> letter
+var source := {}  # condensed: square -> the word its letter was spelled from
 
 
 func _init(c := 5, r := 5, is_hex := false) -> void:
@@ -53,6 +54,7 @@ static func distance(p: Vector2i) -> int:
 func copy() -> Board:
 	var b := Board.new(cols, rows, hex)
 	b.cells = cells.duplicate()
+	b.source = source.duplicate()
 	b.spaces = spaces.duplicate()
 	b.ring = ring
 	b.sides = sides
@@ -120,7 +122,7 @@ func place(p: Vector2i, l: String) -> bool:
 
 
 func can_grow() -> bool:
-	return ring < HEX_MAX_RING if hex else sides < 2 * (MAX_SIZE - 5)
+	return ring < HEX_MAX_RING if hex else (rows if sides % 2 == 0 else cols) < MAX_SIZE
 
 
 ## How far the letters move when the board next grows (squares on the top or left).
@@ -165,6 +167,10 @@ func grow() -> bool:
 		for p in cells:
 			moved[p + shift] = cells[p]
 		cells = moved
+		var from := {}
+		for p in source:
+			from[p + shift] = source[p]
+		source = from
 	if sides % 2 == 0:
 		rows += 1
 	else:
