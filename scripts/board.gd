@@ -6,9 +6,9 @@ extends RefCounted
 ## Boards grow clockwise. Squares: a row on top, a column at the right, a row
 ## at the bottom, a column at the left, and round again. A hex board: a hexagon
 ## of hexes (axial coordinates, the middle at 0,0) that grows round the next
-## ring in pieces: first the middle of the top edge, then clockwise a corner
-## and the edge after it at a time, then the last corner, so no hex ever has
-## only two neighbours. Words run along three lines,
+## ring two edges at a time, clockwise from the top edge: the first piece
+## leaves out its end corners, the last one closes the ring, so no hex ever
+## has only two neighbours. Words run along three lines,
 ## read either way; a line of letters is one word however it reads (a
 ## palindrome counts once).
 ## Bends (hexes only) have no letter: a word runs into one through one of its
@@ -149,17 +149,13 @@ func grow() -> bool:
 	if hex:
 		var n := ring + 1
 		var around := _next_ring()
-		var piece: Array[Vector2i] = []
-		if sides == 0:
-			piece = around.slice(1, n)
-		elif sides == 6:
-			piece = [around[0]]
-		else:
-			piece = around.slice(sides * n, sides * n + n)
+		var piece: Array[Vector2i] = around.slice(maxi(1, sides * 2 * n), sides * 2 * n + 2 * n)
+		if sides == 2:
+			piece.append(around[0])
 		for p in piece:
 			spaces[p] = true
 		sides += 1
-		if sides == 7:
+		if sides == 3:
 			ring += 1
 			sides = 0
 		return true

@@ -75,7 +75,7 @@ func _initialize() -> void:
 	var hg := Board.new(5, 5, true)
 	check(hg.capacity() == 19, "a hex board starts as a hexagon of 19", str(hg.capacity()))
 	var pieces := []
-	for i in 7:
+	for i in 3:
 		var before := hg.capacity()
 		hg.grow()
 		pieces.append(hg.capacity() - before)
@@ -86,8 +86,8 @@ func _initialize() -> void:
 					near += 1
 			if near < 3:
 				check(false, "no hex with only two neighbours", "%s after piece %d" % [p, i])
-	check(pieces == [2, 3, 3, 3, 3, 3, 1], "the next ring goes 2, then 3s, then 1", str(pieces))
-	check(hg.capacity() == 37 and hg.ring == 3, "seven pieces make the next ring", str(hg.capacity()))
+	check(pieces == [5, 6, 7], "the next ring goes two edges at a time: 5, 6, 7", str(pieces))
+	check(hg.capacity() == 37 and hg.ring == 3, "three pieces make the next ring", str(hg.capacity()))
 	var hr := Rival.new(4, true)
 	for k in 4:
 		hr.turn()
@@ -181,6 +181,8 @@ func _initialize() -> void:
 		check(not lob.over() and lob.alive_rivals().size() == Run.RIVALS, "endless: everyone comes back")
 	print("lobby: %d rounds, place %d" % [rounds, lob.finish()])
 	check(Run.new(1).loss_cost() == 1, "a first-round loss costs one life")
+	var saver := Run.new(2)
+	check(Fight.new(saver.board, saver.enemy, 1).play_out() == 1, "an empty board can fight (and loses)")
 	var losses := 0
 	while not run.over():
 		run.result(false)

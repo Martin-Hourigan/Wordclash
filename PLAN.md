@@ -78,3 +78,9 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: the upgrade gets 1 cheaper each round (defaults agreed: down to 0; after buying, the next starts at 5 + 2 per +SIDE bought; rivals the same).
 - Martin: endless after you win, as an option; rivals are kept and keep building.
 - My defaults: growth starts at the top (hex top edge, squares top row); ENDLESS AFTER A WIN is on by default; on KEEP GOING every rival comes back with full lives and its board, and again each time you knock them all out.
+
+## Spin by drag, fight with nothing
+- Martin: rotating is a drag, then it snap-spins to the closest orientation with some wobble.
+- Martin: you can save your money, so a round can start with nothing bought or placed (FIGHT always on).
+- My defaults: hexes only (squares don't turn); the drag starts anywhere on the board that isn't a tile you can pick up; TURN stays; the spring (TURN_PULL 160, TURN_DAMP 10) also drives TURN and the auto-turn, so they wobble too.
+- Martin: hex growth adds two edges at a time, first is 5 (then 6, then 7 closing the ring; next ring 7, 8, 9).

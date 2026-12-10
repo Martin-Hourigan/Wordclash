@@ -53,7 +53,10 @@ var palette: Array[Color] = []
 var box := StyleBoxFlat.new()
 var hex_mode := false  # this run's board is hexes
 var view_turn := 0  # your hex board, turned this many sixths round (any whole number)
-var shown_turn := 0.0  # the angle it's drawn at, catching up
+var shown_turn := 0.0  # the angle it's drawn at, springing to view_turn
+var turn_speed := 0.0
+const TURN_PULL := 160.0  # the spring: how hard it pulls to the nearest sixth
+const TURN_DAMP := 10.0  # and how fast its wobble dies down
 var orient_words := true  # turn the board so a new or picked word reads left to right
 var endless := true  # after a win, carry on against the same rivals
 var show_words := false
@@ -62,6 +65,7 @@ var sel_word := ""  # the picked word's key
 var show_players := false
 var drag := {}  # a tile being held: {action, arg, size, from, at, moving}
 var rack_rect := Rect2()
+var board_box := Rect2()  # where your board is drawn in the shop: drag on it to spin it
 var clock := 0.0
 
 # updates (phones): the latest release on GitHub, downloaded and handed to the installer
@@ -179,8 +183,6 @@ func _notification(what: int) -> void:
 
 
 func _start_fight() -> void:
-	if run.board.cells.is_empty():
-		return
 	sel_rack = -1
 	sel_cell = NO_CELL
 	fight = Fight.new(run.board, run.enemy, seed_value)
@@ -191,7 +193,10 @@ func _start_fight() -> void:
 func _process(dt: float) -> void:
 	update_note = maxf(0.0, update_note - dt)
 	clock += dt
-	shown_turn = lerpf(shown_turn, view_turn * PI / 3.0, minf(1.0, dt * 10.0))
+	if not (drag.get("spin", false) and drag["moving"]):
+		var h := minf(dt, 0.05)
+		turn_speed += ((view_turn * PI / 3.0 - shown_turn) * TURN_PULL - turn_speed * TURN_DAMP) * h
+		shown_turn += turn_speed * h
 	words_t = move_toward(words_t, 1.0 if show_words else 0.0, dt * 6.0)
 	if mode == "fight":
 		for i in speed:
@@ -200,15 +205,22 @@ func _process(dt: float) -> void:
 
 
 ## Taps act as before; in the shop, a tile can also be dragged: from the shop,
-## the rack, or a square filled since the shop opened.
+## the rack, or a square filled since the shop opened. Dragging anywhere else
+## on a hex board spins it; let go and it springs to the nearest sixth.
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		if not drag.is_empty():
+			var was: Vector2 = drag["at"]
 			drag["at"] = e.position
 			if not drag["moving"] and e.position.distance_to(drag["from"]) > 8.0:
 				drag["moving"] = true
-				sel_rack = -1
-				sel_cell = NO_CELL
+				if not drag.get("spin", false):
+					sel_rack = -1
+					sel_cell = NO_CELL
+			if drag.get("spin", false) and drag["moving"]:
+				var mid := board_box.get_center()
+				shown_turn += wrapf((e.position - mid).angle() - (was - mid).angle(), -PI, PI)
+				turn_speed = 0.0
 		return
 	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
 		return
@@ -218,10 +230,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		var d := drag
 		drag = {}
-		if d["moving"]:
+		if d.get("spin", false) and d["moving"]:
+			view_turn = roundi(shown_turn / (PI / 3.0))
+		elif d["moving"]:
 			_drop(d, _held_centre(d))
-		else:
+		elif d["action"] != "":
 			_act(d["action"], d["arg"])
+		else:
+			sel_rack = -1
+			sel_cell = NO_CELL
 		return
 	if show_players:
 		show_players = false
@@ -233,13 +250,19 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 		show_words = false
 		return
+	var spin_ok := mode == "camp" and run.board.hex and board_box.has_point(p)
 	for b in buttons:
 		if (b[0] as Rect2).has_point(p):
 			if mode == "camp" and _can_drag(b[1], b[2]):
 				drag = {"action": b[1], "arg": b[2], "size": (b[0] as Rect2).size.x, "from": p, "at": p, "moving": false}
+			elif spin_ok and b[1] == "cell":
+				drag = {"action": "cell", "arg": b[2], "from": p, "at": p, "moving": false, "spin": true}
 			else:
 				_act(b[1], b[2])
 			return
+	if spin_ok:
+		drag = {"action": "", "arg": 0, "from": p, "at": p, "moving": false, "spin": true}
+		return
 	if mode == "fight" and fight.winner >= 0:
 		_end_fight()
 	elif mode == "camp":
@@ -357,8 +380,13 @@ func _held_centre(d: Dictionary) -> Vector2:
 	return d["at"] - Vector2(0, d["size"] * 0.6)
 
 
+## A tile is being held (not the board being spun).
+func _holding() -> bool:
+	return drag.get("moving", false) and not drag.get("spin", false)
+
+
 func _held_is(action: String, arg: Variant) -> bool:
-	return drag.get("moving", false) and drag["action"] == action and drag["arg"] == arg
+	return _holding() and drag["action"] == action and drag["arg"] == arg
 
 
 ## Lets go of a held tile at c: onto an empty square, or onto the rack.
@@ -388,7 +416,7 @@ func _drop(d: Dictionary, c: Vector2) -> void:
 
 ## The held tile, lifted: a shadow under it, and a slight wobble.
 func _held() -> void:
-	if not drag.get("moving", false):
+	if not _holding():
 		return
 	var arg: Variant = drag["arg"]
 	var l: String = run.shop[arg] if drag["action"] == "buy" else (run.rack[arg] if drag["action"] == "rack" else run.board.cells[arg])
@@ -639,11 +667,13 @@ func _fit(b: Board, w: float, h: float, most: float, angle := 0.0) -> float:
 ## word are joined, in the word's colour; on hexes, with an arrow the way it reads.
 func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0.0) -> void:
 	# While a tile is held, it's off the board, and the square under it lights up.
-	var dropping: bool = action == "cell" and drag.get("moving", false)
+	var dropping: bool = action == "cell" and _holding()
 	if dropping and drag["action"] == "cell":
 		b = b.copy()
 		b.cells.erase(drag["arg"])
 	var lay := _layout(b, c, angle)
+	if action == "cell":
+		board_box = Rect2(o, lay["size"])
 	if not b.hex:
 		draw_rect(Rect2(o - Vector2(2, 2), lay["size"] + Vector2(4, 4)), CELL_LINE)
 	var cols := _colours(b)
@@ -800,7 +830,7 @@ func _camp(S: Vector2) -> void:
 		_rack(Vector2(12, ry), 36.0, 40.0)
 		if selected:
 			_button(Rect2(Run.RACK * 40 + 24, ry, 76, 36), "DELETE", "delete", 0, true, THEIRS)
-		_button(Rect2(S.x - 110, ry - 4, 100, 44), "FIGHT", "fight", 0, not b.cells.is_empty(), PICK)
+		_button(Rect2(S.x - 110, ry - 4, 100, 44), "FIGHT", "fight", 0, true, PICK)
 		_words_panel(S, Rect2(S.x * 0.5, 0, S.x * 0.5, S.y), Vector2(1, 0))
 		return
 	# Portrait: the board on top, then the shop, the rack, and FIGHT at the bottom.
@@ -822,7 +852,7 @@ func _camp(S: Vector2) -> void:
 	if selected:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
 	_rack(Vector2(floorf((S.x - Run.RACK * 44) * 0.5) + 2, ry), 40.0, 44.0)
-	_button(Rect2(8, fy, S.x - 16, 44), "FIGHT", "fight", 0, not b.cells.is_empty(), PICK)
+	_button(Rect2(8, fy, S.x - 16, 44), "FIGHT", "fight", 0, true, PICK)
 	_words_panel(S, Rect2(0, sy - 40, S.x, S.y - sy + 40), Vector2(0, 1))
 	if show_players:
 		draw_rect(Rect2(Vector2.ZERO, S), Color(INK, 0.85))
@@ -865,7 +895,7 @@ func _rack(o: Vector2, size: float, step: float) -> void:
 	var r_box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step - step + size + 8, size + 8))
 	rack_rect = r_box
 	_round(r_box, Color("#5e4a35"))
-	if drag.get("moving", false) and drag["action"] != "rack" and r_box.has_point(_held_centre(drag)):
+	if _holding() and drag["action"] != "rack" and r_box.has_point(_held_centre(drag)):
 		_round(r_box, PICK, false, 2)
 	# A letter placed since the shop opened goes back with a tap on the rack.
 	if run.fresh.has(sel_cell) and run.rack.size() < Run.RACK:
