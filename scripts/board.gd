@@ -1,7 +1,7 @@
 class_name Board
 extends RefCounted
-## A grid of letters. Words read left to right along rows and top to bottom
-## down columns, as on a word-tile board. A run of letters that isn't a word
+## A grid of letters. Words read along rows and down columns, either way; a
+## run of letters is one word however it reads. A run of letters that isn't a word
 ## counts the words inside it (YGO: a loose Y, then GO); the rest are loose.
 ## Boards grow clockwise. Squares: a row on top, a column at the right, a row
 ## at the bottom, a column at the left, and round again. A hex board: a hexagon
@@ -257,7 +257,7 @@ func words() -> Array:
 			var text := ""
 			for i in letters:
 				text += cells[path[i]]
-			for seg in split(text, hex):
+			for seg in split(text, true):
 				var t := text.substr(seg.x, seg.y)
 				var c: Array = []
 				for i in letters.slice(seg.x, seg.x + seg.y):

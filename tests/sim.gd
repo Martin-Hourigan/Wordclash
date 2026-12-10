@@ -36,6 +36,7 @@ func _initialize() -> void:
 	check(_texts(b) == ["CAT", "CAT"], "CAT across and down, XQ not a word", str(_texts(b)))
 	check(_texts(_board("YGO")) == ["GO"], "YGO: a loose Y, then GO", str(_texts(_board("YGO"))))
 	check(_texts(_board("CATS")) == ["CATS"], "a whole word stays whole", str(_texts(_board("CATS"))))
+	check(_texts(_board("TAC")) == ["CAT"], "squares read either way: TAC is CAT", str(_texts(_board("TAC"))))
 	# A shared letter counts for both words it's in.
 	b = _board("CATS./A..../T....")
 	var hits := {}
@@ -189,7 +190,9 @@ func _initialize() -> void:
 	check(cd.rack.size() == Run.RACK and cd.board.cols == 3 and cd.shop.is_empty(), "condensed: seven free letters, a 3x3 board", str(cd.rack))
 	cd.rack.assign(["C", "A", "T", "S", "E", "E", "E"])
 	check(not cd.spell([2, 0, 1], Vector2i(1, 1)) and cd.board.cells.is_empty(), "condensed: TCA isn't a word, nothing goes down")
-	check(cd.spell([0, 1, 2, 3], Vector2i(0, 0)) and cd.board.cells[Vector2i(0, 0)] == "C" and cd.rack.size() == 3, "condensed: CATS puts down its C", str(cd.rack))
+	check(cd.enter([0, 1, 2, 3]) and cd.entered == "CATS" and cd.rack.size() == 3, "condensed: entering CATS", str(cd.rack))
+	check(not cd.enter([0, 1]), "condensed: one entered word at a time")
+	check(cd.place_entered(Vector2i(0, 0)) and cd.board.cells[Vector2i(0, 0)] == "C" and cd.entered == "", "condensed: CATS puts down its C", str(cd.rack))
 	var tile_hit := 0.0
 	for k in Fight.list(cd.board):
 		tile_hit = k["dmg"]

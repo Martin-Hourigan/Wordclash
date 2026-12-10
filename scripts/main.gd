@@ -68,7 +68,8 @@ var show_players := false
 var drag := {}  # a tile being held: {action, arg, size, from, at, moving}
 var rack_rect := Rect2()
 var board_box := Rect2()
-var hex_tilt := 0.0  # while a hex board is part-way round, its hexes lean with it  # where your board is drawn in the shop: drag on it to spin it
+var hex_tilt := 0.0  # while a board is part-way round, its tiles lean with it
+var spell_rect := Rect2()  # condensed: the row being spelled in  # where your board is drawn in the shop: drag on it to spin it
 var clock := 0.0
 
 # updates (phones): the latest release on GitHub, downloaded and handed to the installer
@@ -199,7 +200,7 @@ func _process(dt: float) -> void:
 	clock += dt
 	if not (drag.get("spin", false) and drag["moving"]):
 		var h := minf(dt, 0.05)
-		turn_speed += ((view_turn * PI / 3.0 - shown_turn) * TURN_PULL - turn_speed * TURN_DAMP) * h
+		turn_speed += ((view_turn * _step() - shown_turn) * TURN_PULL - turn_speed * TURN_DAMP) * h
 		shown_turn += turn_speed * h
 	words_t = move_toward(words_t, 1.0 if show_words else 0.0, dt * 6.0)
 	if mode == "fight":
@@ -235,7 +236,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		var d := drag
 		drag = {}
 		if d.get("spin", false) and d["moving"]:
-			view_turn = roundi(shown_turn / (PI / 3.0))
+			view_turn = roundi(shown_turn / _step())
 		elif d["moving"]:
 			_drop(d, _held_centre(d))
 		elif d["action"] != "":
@@ -254,7 +255,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 		show_words = false
 		return
-	var spin_ok := mode == "camp" and run.board.hex and board_box.has_point(p)
+	var spin_ok := mode == "camp" and board_box.has_point(p)
 	for b in buttons:
 		if (b[0] as Rect2).has_point(p):
 			if mode == "camp" and _can_drag(b[1], b[2]):
@@ -282,12 +283,17 @@ func _act(what: String, arg: Variant) -> void:
 			run.reroll(spell)
 		"rack" when run.condensed:
 			sel_cell = NO_CELL
+			if run.entered != "":
+				return
 			if arg in spell:
 				spell.erase(arg)
 			else:
 				spell.append(arg)
 		"unspell":
 			spell.remove_at(arg)
+		"enter":
+			if run.enter(spell):
+				spell.clear()
 		"rack":
 			sel_cell = NO_CELL
 			# Tapping a picked bend again turns it.
@@ -301,10 +307,9 @@ func _act(what: String, arg: Variant) -> void:
 				if sel_cell == c and run.turn_bend(c):
 					return
 				sel_cell = NO_CELL if sel_cell == c else c
-			elif run.condensed and _spelled() != "":
+			elif run.condensed and run.entered != "":
 				var before := _word_keys()
-				if run.spell(spell, c):
-					spell.clear()
+				if run.place_entered(c):
 					_orient_new(before)
 			elif sel_rack >= 0:
 				var before := _word_keys()
@@ -391,7 +396,9 @@ func _can_drag(action: String, arg: Variant) -> bool:
 		"buy":
 			return run.shop[arg] != "" and run.gold >= Letters.price(run.shop[arg])
 		"rack":
-			return not run.condensed
+			return not run.condensed or (not arg in spell and run.entered == "")
+		"unspell", "entered":
+			return true
 		"cell":
 			return run.fresh.has(arg)
 	return false
@@ -420,6 +427,17 @@ func _drop(d: Dictionary, c: Vector2) -> void:
 	var to_rack := rack_rect.has_point(c)
 	var before := _word_keys()
 	match d["action"]:
+		"rack" when run.condensed:
+			if spell_rect.has_point(c) and not d["arg"] in spell:
+				spell.append(d["arg"])
+		"unspell":
+			if not spell_rect.has_point(c):
+				spell.remove_at(d["arg"])
+		"entered":
+			if target != NO_CELL:
+				run.place_entered(target)
+			elif to_rack:
+				run.unenter()
 		"buy":
 			if target != NO_CELL:
 				run.buy_to(d["arg"], target)
@@ -441,7 +459,18 @@ func _held() -> void:
 	if not _holding():
 		return
 	var arg: Variant = drag["arg"]
-	var l: String = run.shop[arg] if drag["action"] == "buy" else (run.rack[arg] if drag["action"] == "rack" else run.board.cells[arg])
+	var l: String
+	match drag["action"]:
+		"buy":
+			l = run.shop[arg]
+		"rack":
+			l = run.rack[arg]
+		"unspell":
+			l = run.rack[spell[arg]]
+		"entered":
+			l = run.entered[0]
+		_:
+			l = run.board.cells[arg]
 	var s: float = drag["size"] * 1.15
 	var c := _held_centre(drag)
 	_shape(Rect2(c - Vector2(s, s) * 0.5 + Vector2(3, 7), Vector2(s, s)), Color(INK, 0.45))
@@ -471,28 +500,36 @@ func _orient_new(before: Dictionary) -> void:
 		_orient(best)
 
 
-## Turns a hex board the fewest sixths that make a word read left to right.
+## Turns the board the fewest steps that make a word read left to right.
 func _orient(key: String) -> void:
-	if not run.board.hex:
-		return
+	var dirs := run.board.dirs()
+	var n := dirs.size()
 	for w in run.board.words():
 		if Fight.key_of(w) != key:
 			continue
-		var d := Board.HEX_DIRS.find(w["path"][1] - w["path"][0])
-		var k := posmod(-d - view_turn, 6)
-		view_turn += k - 6 if k > 3 else k
+		var d := dirs.find(w["path"][1] - w["path"][0])
+		var k := posmod(-d - view_turn, n)
+		view_turn += k - n if k > n / 2 else k
+
+
+## One turn: a sixth on hexes, a quarter on squares.
+static func _turn_step(b: Board) -> float:
+	return PI / 3.0 if b.hex else PI / 2.0
+
+
+func _step() -> float:
+	return _turn_step(run.board)
 
 
 ## The angle your board will settle at.
 func _my_turn() -> float:
-	return view_turn * PI / 3.0 if run.board.hex else 0.0
+	return view_turn * _step()
 
 
 ## Under the board: the word list, and on hexes the button that turns it.
 func _board_buttons(r: Rect2) -> void:
 	_button(Rect2(r.position, Vector2(76, r.size.y)), "WORDS", "words")
-	if run.board.hex:
-		_button(Rect2(r.end.x - 76, r.position.y, 76, r.size.y), "TURN", "turn")
+	_button(Rect2(r.end.x - 76, r.position.y, 76, r.size.y), "TURN", "turn")
 
 
 ## +SIDE: the board's next piece, clockwise.
@@ -588,7 +625,12 @@ func _button(r: Rect2, label: String, action: String, arg: Variant = 0, on := tr
 ## point up, as wide as r.
 func _shape(r: Rect2, col: Color, filled := true, width := 2) -> void:
 	if not hex_mode:
-		_round(r, col, filled, width)
+		if hex_tilt == 0.0:
+			_round(r, col, filled, width)
+			return
+		draw_set_transform(r.get_center(), hex_tilt)
+		_round(Rect2(-r.size * 0.5, r.size), col, filled, width)
+		draw_set_transform(Vector2.ZERO)
 		return
 	var pts := _hex_points(r.get_center(), r.size.x / sqrt(3.0), r.size.x * 0.1)
 	if filled:
@@ -651,20 +693,17 @@ func _colours(b: Board) -> Dictionary:
 ## angle, in radians.
 func _layout(b: Board, c: float, angle := 0.0) -> Dictionary:
 	var pos := {}
-	if not b.hex:
-		for p in b.all_spaces():
-			pos[p] = (Vector2(p) + Vector2(0.5, 0.5)) * c
-		return {"pos": pos, "size": Vector2(b.cols, b.rows) * c}
 	# Sized as it will be once it stops turning; turning round its middle.
-	var snapped := roundf(angle / (PI / 3.0)) * PI / 3.0
+	var snapped := snappedf(angle, _turn_step(b))
 	var lo := Vector2(INF, INF)
 	var hi := -lo
-	for p in b.spaces:
-		var v := Vector2(p.x + p.y * 0.5, p.y * HEX_ROW).rotated(snapped) * c
+	for p in b.all_spaces():
+		var at := Vector2(p.x + p.y * 0.5, p.y * HEX_ROW) if b.hex else Vector2(p) + Vector2(0.5, 0.5)
+		var v := at.rotated(snapped) * c
 		pos[p] = v
 		lo = lo.min(v)
 		hi = hi.max(v)
-	var m := Vector2(0.5, 1.0 / sqrt(3.0)) * c
+	var m := Vector2(0.5, 1.0 / sqrt(3.0)) * c if b.hex else Vector2(0.5, 0.5) * c
 	var size := hi - lo + m * 2.0
 	for p in pos:
 		pos[p] = (pos[p] - lo + m - size * 0.5).rotated(angle - snapped) + size * 0.5
@@ -698,10 +737,15 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 	var lay := _layout(b, c, angle)
 	if action == "cell":
 		board_box = Rect2(o, lay["size"])
-	# The hexes turn with the board; the letters on them stay upright.
-	hex_tilt = angle - snappedf(angle, PI / 3.0) if b.hex else 0.0
+	# The tiles turn with the board; the letters on them stay upright.
+	hex_tilt = angle - snappedf(angle, _turn_step(b))
 	if not b.hex:
-		draw_rect(Rect2(o - Vector2(2, 2), lay["size"] + Vector2(4, 4)), CELL_LINE)
+		var mid: Vector2 = o + lay["size"] * 0.5
+		var half: Vector2 = lay["size"] * 0.5 + Vector2(2, 2)
+		var frame := PackedVector2Array()
+		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			frame.append(mid + (half * corner).rotated(hex_tilt))
+		draw_colored_polygon(frame, CELL_LINE)
 	var cols := _colours(b)
 	var inset := maxf(1.5, c * 0.07)
 	var tiles := {}
@@ -713,7 +757,9 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 			_shape(r, CELL)
 			hit = Rect2(ctr - Vector2(c, c * HEX_ROW) * 0.5, Vector2(c, c * HEX_ROW))
 		else:
-			draw_rect(r, CELL)
+			draw_set_transform(ctr, hex_tilt)
+			draw_rect(Rect2(r.position - ctr, r.size), CELL)
+			draw_set_transform(Vector2.ZERO)
 		if action != "":
 			buttons.append([hit, action, p])
 		if not b.cells.has(p):
@@ -727,7 +773,7 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 	for i in ws.size():
 		var way: Array = ws[i]["path"]
 		for k in way.size() - 1:
-			_join(tiles[way[k]], tiles[way[k + 1]], palette[i % palette.size()], b.hex)
+			_join(tiles[way[k]], tiles[way[k + 1]], palette[i % palette.size()], true)
 			if Board.is_bend(b.cells[way[k + 1]]):
 				cols[way[k + 1]] = palette[i % palette.size()]
 	var lit := {}  # the word picked in the word list
@@ -869,6 +915,8 @@ func _camp(S: Vector2) -> void:
 		else:
 			_shop(Vector2(sx, 32), 38.0, 42.0, Rect2(sx + Run.SHOP_SIZE * 42, 32, 62, 38), full)
 		_grow_buttons(Rect2(sx, 78, 206, 26))
+		if run.condensed:
+			_reroll_button(Rect2(sx + 110, 78, 96, 26))
 		_standings(Vector2(sx, 116), minf(314.0, S.x - sx - 8), floorf(minf(22.0, (S.y - 176.0) / (Run.RIVALS + 1))))
 		var ry := S.y - 46
 		_rack(Vector2(12, ry), 36.0, 40.0)
@@ -896,6 +944,8 @@ func _camp(S: Vector2) -> void:
 	else:
 		_shop(Vector2(8, sy), 40.0, 44.0, Rect2(8 + Run.SHOP_SIZE * 44, sy, S.x - 16 - Run.SHOP_SIZE * 44, 40), full)
 	_grow_buttons(Rect2(8, gy, 228, 30))
+	if run.condensed:
+		_reroll_button(Rect2(128, gy, 100, 30))
 	if selected:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
 	_rack(Vector2(floorf((S.x - Run.RACK * 44) * 0.5) + 2, ry), 40.0, 44.0)
@@ -938,8 +988,8 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 	_button(rr, "REROLL %d" % Run.REROLL, "reroll", 0, run.gold >= Run.REROLL)
 
 
-## Condensed: the word being spelled, from o; lit when it's a word (then tap
-## an empty square to put its first letter there). REROLL in rr.
+## Condensed: the word being spelled, from o, lit when it's a word, and ENTER
+## in rr. Once entered it's one tile, to drag or tap onto the board.
 func _spell() -> String:
 	var w := ""
 	for i in spell:
@@ -956,15 +1006,30 @@ func _spell_row(o: Vector2, step: float, rr: Rect2) -> void:
 	step = minf(step, (rr.position.x - o.x) / Run.RACK)
 	var size := step - 4.0
 	var box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step + 4, size + 8))
+	spell_rect = box
 	_round(box, CELL)
-	if _spelled() != "":
+	if run.entered != "":
 		_round(box, PICK, false, 2)
-	for k in spell.size():
-		var r := Rect2(o.x + k * step, o.y, size, size)
-		_tile(r, run.rack[spell[k]])
-		buttons.append([r, "unspell", k])
+		var r := Rect2(o, Vector2(size, size))
+		if not _held_is("entered", 0):
+			_tile(r, run.entered[0], palette[0])
+		_text(run.entered, Vector2(o.x + step + 4, o.y + size * 0.5 + 6), 16)
+		buttons.append([r, "entered", 0])
+	else:
+		var dropping: bool = _holding() and drag["action"] == "rack" and box.has_point(_held_centre(drag))
+		if _spelled() != "" or dropping:
+			_round(box, PICK, false, 2)
+		for k in spell.size():
+			var r := Rect2(o.x + k * step, o.y, size, size)
+			if not _held_is("unspell", k):
+				_tile(r, run.rack[spell[k]])
+			buttons.append([r, "unspell", k])
+	_button(rr, "ENTER", "enter", 0, run.entered == "" and _spelled() != "", PICK)
+
+
+func _reroll_button(r: Rect2) -> void:
 	var cost := run.reroll_cost()
-	_button(rr, "REROLL" if cost == 0 else "REROLL %d" % cost, "reroll", 0, run.gold >= cost)
+	_button(r, "REROLL" if cost == 0 else "REROLL %d" % cost, "reroll", 0, run.gold >= cost)
 
 
 func _rack(o: Vector2, size: float, step: float) -> void:

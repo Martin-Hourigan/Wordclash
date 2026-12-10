@@ -38,6 +38,7 @@ var grow_off := 0  # rounds since you last grew: that much off the price
 var endless := false  # after a win, everyone comes back and the run goes on
 var condensed := false
 var free_reroll := true  # condensed: this round's free reroll is still there
+var entered := ""  # condensed: a word entered, waiting to go on the board
 var others: Thread  # the rest of the lobby's round, played while you fight
 var lobby_rng := RandomNumberGenerator.new()
 var enemy: Board:
@@ -125,21 +126,43 @@ func reroll(keep: Array = []) -> bool:
 	return true
 
 
-## Condensed: spells a word from the rack letters at picks, in order, and puts
-## its first letter on an empty square.
-func spell(picks: Array, p: Vector2i) -> bool:
+## Condensed: enters the word spelled with the rack letters at picks, in
+## order; its letters leave the rack and it waits to go on the board.
+func enter(picks: Array) -> bool:
+	if entered != "":
+		return false
 	var w := ""
 	for i in picks:
 		w += rack[i]
-	if not Letters.is_word(w) or not board.place(p, w[0]):
+	if not Letters.is_word(w):
 		return false
-	board.source[p] = w
 	var gone := picks.duplicate()
 	gone.sort()
 	for k in range(gone.size() - 1, -1, -1):
 		rack.remove_at(gone[k])
-	fresh[p] = true
+	entered = w
 	return true
+
+
+## Puts the entered word's first letter on an empty square.
+func place_entered(p: Vector2i) -> bool:
+	if entered == "" or not board.place(p, entered[0]):
+		return false
+	board.source[p] = entered
+	fresh[p] = true
+	entered = ""
+	return true
+
+
+## The entered word's letters back on the rack.
+func unenter() -> void:
+	for l in entered:
+		rack.append(l)
+	entered = ""
+
+
+func spell(picks: Array, p: Vector2i) -> bool:
+	return enter(picks) and place_entered(p)
 
 
 ## Puts a rack letter on the board. Once placed, a letter stays put.
@@ -241,7 +264,7 @@ static func clean(b: Board) -> bool:
 			if i < span and b.cells.has(line[1][i]):
 				run += b.cells[line[1][i]]
 				continue
-			if run.length() >= 2 and Board._reads(run, b.hex) < 0:
+			if run.length() >= 2 and Board._reads(run, true) < 0:
 				return false
 			run = ""
 	return true
@@ -278,6 +301,7 @@ func result(won: bool) -> void:
 	others.wait_to_finish()
 	others = null
 	fresh.clear()
+	unenter()
 	var cost := loss_cost()
 	var them := rivals[foe]
 	them.last_foe = -1
