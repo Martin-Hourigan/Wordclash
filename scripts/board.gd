@@ -3,15 +3,18 @@ extends RefCounted
 ## A grid of letters. Words read left to right along rows and top to bottom
 ## down columns, as on a word-tile board. A run of letters that isn't a word
 ## counts the words inside it (YGO: a loose Y, then GO); the rest are loose.
-## A hex board: rows of hexagons, every other row shifted half a hex right.
-## Words run along three lines, read either way; a line of letters is one
-## word however it reads (a palindrome counts once).
+## A hex board: a hexagon of hexes (axial coordinates, the middle at 0,0) that
+## grows a side at a time into the next ring. Words run along three lines,
+## read either way; a line of letters is one word however it reads (a
+## palindrome counts once).
 ## Bends (hexes only) have no letter: a word runs into one through one of its
 ## two sides and carries on out of the other. Sharp bends join neighbouring
 ## sides, wide bends sides one apart. A bend is "S" or "W" and its turn, 0-5:
 ## it joins side turn and side turn+1 (sharp) or turn+2 (wide).
 
 const MAX_SIZE := 9
+const HEX_RING := 2  # a hex board starts this many rings out from the middle
+const HEX_MAX_RING := 4
 const SQUARE_AXES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1)]
 ## Hex lines, in axial steps: across, down-right, down-left.
 const HEX_AXES: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 1)]
@@ -22,18 +25,33 @@ const HEX_DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 
 var cols := 5
 var rows := 5
 var hex := false
-var cells := {}  # Vector2i(col, row) -> letter
+var spaces := {}  # hexes: the board's spaces
+var ring := HEX_RING  # hexes: the last full ring
+var sides := 0  # hexes: sides of the next ring added so far
+var cells := {}  # square (col, row) or hex (axial) -> letter
 
 
 func _init(c := 5, r := 5, is_hex := false) -> void:
 	cols = c
 	rows = r
 	hex = is_hex
+	if hex:
+		for q in range(-HEX_RING, HEX_RING + 1):
+			for s in range(-HEX_RING, HEX_RING + 1):
+				if distance(Vector2i(q, s)) <= HEX_RING:
+					spaces[Vector2i(q, s)] = true
+
+
+static func distance(p: Vector2i) -> int:
+	return (absi(p.x) + absi(p.y) + absi(p.x + p.y)) / 2
 
 
 func copy() -> Board:
 	var b := Board.new(cols, rows, hex)
 	b.cells = cells.duplicate()
+	b.spaces = spaces.duplicate()
+	b.ring = ring
+	b.sides = sides
 	return b
 
 
@@ -41,12 +59,30 @@ func axes() -> Array[Vector2i]:
 	return HEX_AXES if hex else SQUARE_AXES
 
 
+## Every square on the board.
+func all_spaces() -> Array:
+	if hex:
+		return spaces.keys()
+	var out := []
+	for y in rows:
+		for x in cols:
+			out.append(Vector2i(x, y))
+	return out
+
+
+## How many squares the board has.
+func capacity() -> int:
+	return spaces.size() if hex else cols * rows
+
+
+## The longest a straight word could be.
+func span() -> int:
+	return 2 * ring + 2 if hex else maxi(cols, rows)
+
+
 ## The square n steps from p along an axis.
 func step(p: Vector2i, axis: Vector2i, n := 1) -> Vector2i:
-	if not hex:
-		return p + axis * n
-	var a := Vector2i(p.x - (p.y - (p.y & 1)) / 2, p.y) + axis * n
-	return Vector2i(a.x + (a.y - (a.y & 1)) / 2, a.y)
+	return p + axis * n
 
 
 ## Every line across the board: [axis index, squares in order].
@@ -54,20 +90,21 @@ func lines() -> Array:
 	var out := []
 	var ax := axes()
 	for k in ax.size():
-		for y in rows:
-			for x in cols:
-				var p := Vector2i(x, y)
-				if inside(step(p, ax[k], -1)):
-					continue
-				var line: Array[Vector2i] = []
-				while inside(p):
-					line.append(p)
-					p = step(p, ax[k])
-				out.append([k, line])
+		for start in all_spaces():
+			var p: Vector2i = start
+			if inside(step(p, ax[k], -1)):
+				continue
+			var line: Array[Vector2i] = []
+			while inside(p):
+				line.append(p)
+				p = step(p, ax[k])
+			out.append([k, line])
 	return out
 
 
 func inside(p: Vector2i) -> bool:
+	if hex:
+		return spaces.has(p)
 	return p.x >= 0 and p.y >= 0 and p.x < cols and p.y < rows
 
 
@@ -78,8 +115,25 @@ func place(p: Vector2i, l: String) -> bool:
 	return true
 
 
-## A column added at the back, or a row at the bottom.
+## Squares: a column added at the back, or a row at the bottom. Hexes: the
+## next side of the next ring out.
 func grow(column: bool) -> bool:
+	if hex:
+		if ring >= HEX_MAX_RING:
+			return false
+		# Round the next ring, side by side: from its bottom-left corner.
+		var round_dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
+		var p := Vector2i(-1, 1) * (ring + 1)
+		for i in sides:
+			p += round_dirs[i] * (ring + 1)
+		for j in ring + 1:
+			spaces[p] = true
+			p += round_dirs[sides]
+		sides += 1
+		if sides == 6:
+			ring += 1
+			sides = 0
+		return true
 	if column:
 		if cols >= MAX_SIZE:
 			return false

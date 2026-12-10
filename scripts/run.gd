@@ -13,8 +13,8 @@ const MOST_LOST := 5  # a loss costs the round number in lives, up to this
 const RACK := 7
 const SHOP_SIZE := 6
 const REROLL := 1
-const WIN_GOLD := 10
-const LOSE_GOLD := 8
+const WIN_GOLD := 8
+const LOSE_GOLD := 6
 const GROW := 5  # the first extra row or column; each one after costs GROW_STEP more
 const GROW_STEP := 2
 
@@ -162,7 +162,7 @@ func grow_cost() -> int:
 func grow(column: bool) -> bool:
 	if gold < grow_cost() or not board.grow(column):
 		return false
-	if column:
+	if column and not board.hex:
 		var moved := {}
 		for p in fresh:
 			moved[p + Vector2i(1, 0)] = true

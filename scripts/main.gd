@@ -50,6 +50,12 @@ var rotate_mode := "AUTO"
 var palette: Array[Color] = []
 var box := StyleBoxFlat.new()
 var hex_mode := false  # this run's board is hexes
+var view_turn := 0  # your hex board, turned this many sixths round (any whole number)
+var shown_turn := 0.0  # the angle it's drawn at, catching up
+var orient_words := true  # turn the board so a new or picked word reads left to right
+var show_words := false
+var words_t := 0.0  # the word list sliding out, 0-1
+var sel_word := ""  # the picked word's key
 var show_players := false
 var drag := {}  # a tile being held: {action, arg, size, from, at, moving}
 var rack_rect := Rect2()
@@ -98,7 +104,15 @@ func _ready() -> void:
 					l = "W" + l
 				elif l in ")!@#$%":
 					l = "S" + str(")!@#$%".find(l))
-				if l != ".":
+				if l == ".":
+					continue
+				if run.board.hex:
+					# Hexes: the board's rows top to bottom, each left to right.
+					var row := run.board.all_spaces().filter(func(q): return q.y == y - run.board.ring)
+					row.sort()
+					if x < row.size():
+						run.board.place(row[x], l)
+				else:
 					run.board.place(Vector2i(x, y), l)
 	if flags.has("rack"):
 		for l in str(flags["rack"]).to_upper():
@@ -123,6 +137,7 @@ func _load_settings() -> void:
 	cfg.load(SETTINGS)
 	_set_theme(int(cfg.get_value("look", "theme", 0)))
 	rotate_mode = str(cfg.get_value("look", "rotation", "AUTO"))
+	orient_words = bool(cfg.get_value("look", "orient", true))
 	if not rotate_mode in ROTATIONS:
 		rotate_mode = "AUTO"
 	_apply_rotation()
@@ -132,6 +147,7 @@ func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("look", "theme", theme_i)
 	cfg.set_value("look", "rotation", rotate_mode)
+	cfg.set_value("look", "orient", orient_words)
 	cfg.save(SETTINGS)
 
 
@@ -170,6 +186,8 @@ func _start_fight() -> void:
 func _process(dt: float) -> void:
 	update_note = maxf(0.0, update_note - dt)
 	clock += dt
+	shown_turn = lerpf(shown_turn, view_turn * PI / 3.0, minf(1.0, dt * 10.0))
+	words_t = move_toward(words_t, 1.0 if show_words else 0.0, dt * 6.0)
 	if mode == "fight":
 		for i in speed:
 			fight.step(dt)
@@ -202,6 +220,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if show_players:
 		show_players = false
+		return
+	if show_words:
+		for b in buttons:
+			if b[1] == "word" and (b[0] as Rect2).has_point(p):
+				_act("word", b[2])
+				return
+		show_words = false
 		return
 	for b in buttons:
 		if (b[0] as Rect2).has_point(p):
@@ -236,10 +261,16 @@ func _act(what: String, arg: Variant) -> void:
 				if sel_cell == c and run.turn_bend(c):
 					return
 				sel_cell = Vector2i(-1, -1) if sel_cell == c else c
-			elif sel_rack >= 0 and run.place(sel_rack, c):
-				sel_rack = -1
-			elif sel_cell.x >= 0 and run.move(sel_cell, c):
-				sel_cell = Vector2i(-1, -1)
+			elif sel_rack >= 0:
+				var before := _word_keys()
+				if run.place(sel_rack, c):
+					sel_rack = -1
+					_orient_new(before)
+			elif sel_cell.x >= 0:
+				var before := _word_keys()
+				if run.move(sel_cell, c):
+					sel_cell = Vector2i(-1, -1)
+					_orient_new(before)
 		"take_back":
 			run.take_back(sel_cell)
 			sel_cell = Vector2i(-1, -1)
@@ -264,6 +295,7 @@ func _act(what: String, arg: Variant) -> void:
 			if run.over() or run.board.hex != hex:
 				run = Run.new(seed_value, hex)
 				fight = null
+				view_turn = 0
 			mode = "fight" if fight != null else "camp"
 		"menu":
 			mode = "menu"
@@ -271,8 +303,20 @@ func _act(what: String, arg: Variant) -> void:
 			mode = "options"
 		"players":
 			show_players = true
+		"words":
+			show_words = true
+			sel_word = ""
+		"turn":
+			view_turn += 1
+		"word":
+			sel_word = arg
+			if orient_words:
+				_orient(arg)
 		"theme":
 			_set_theme(arg)
+			_save_settings()
+		"orient":
+			orient_words = arg
 			_save_settings()
 		"rotate":
 			rotate_mode = arg
@@ -309,6 +353,7 @@ func _drop(d: Dictionary, c: Vector2) -> void:
 		if b[1] == "cell" and (b[0] as Rect2).has_point(c):
 			target = b[2]
 	var to_rack := rack_rect.has_point(c)
+	var before := _word_keys()
 	match d["action"]:
 		"buy":
 			if target.x >= 0:
@@ -323,6 +368,7 @@ func _drop(d: Dictionary, c: Vector2) -> void:
 				run.move(d["arg"], target)
 			elif to_rack:
 				run.take_back(d["arg"])
+	_orient_new(before)
 
 
 ## The held tile, lifted: a shadow under it, and a slight wobble.
@@ -337,6 +383,97 @@ func _held() -> void:
 	draw_set_transform(c, sin(clock * 14.0) * 0.06)
 	_tile(Rect2(-s * 0.5, -s * 0.5, s, s), l)
 	draw_set_transform(Vector2.ZERO)
+
+
+func _word_keys() -> Dictionary:
+	var out := {}
+	for w in run.board.words():
+		out[Fight.key_of(w)] = true
+	return out
+
+
+## If placing made a new word, turns the board so the longest new one reads
+## left to right (when that's switched on).
+func _orient_new(before: Dictionary) -> void:
+	var best := ""
+	var most := 0
+	for w in run.board.words():
+		var k := Fight.key_of(w)
+		if not before.has(k) and w["cells"].size() > most:
+			best = k
+			most = w["cells"].size()
+	if best != "" and orient_words:
+		_orient(best)
+
+
+## Turns a hex board the fewest sixths that make a word read left to right.
+func _orient(key: String) -> void:
+	if not run.board.hex:
+		return
+	for w in run.board.words():
+		if Fight.key_of(w) != key:
+			continue
+		var d := Board.HEX_DIRS.find(w["path"][1] - w["path"][0])
+		var k := posmod(-d - view_turn, 6)
+		view_turn += k - 6 if k > 3 else k
+
+
+## The angle your board will settle at.
+func _my_turn() -> float:
+	return view_turn * PI / 3.0 if run.board.hex else 0.0
+
+
+## Under the board: the word list, and on hexes the button that turns it.
+func _board_buttons(r: Rect2) -> void:
+	_button(Rect2(r.position, Vector2(76, r.size.y)), "WORDS", "words")
+	if run.board.hex:
+		_button(Rect2(r.end.x - 76, r.position.y, 76, r.size.y), "TURN", "turn")
+
+
+## +ROW and +COLUMN, or on hexes +SIDE (the next side of the next ring).
+func _grow_buttons(r: Rect2) -> void:
+	var b := run.board
+	var g := run.grow_cost()
+	if b.hex:
+		_button(Rect2(r.position, Vector2(r.size.x * 0.5, r.size.y)), "+SIDE %d" % g, "grow", 1, run.gold >= g and b.ring < Board.HEX_MAX_RING)
+		return
+	var w := (r.size.x - 6.0) * 0.5
+	_button(Rect2(r.position, Vector2(w, r.size.y)), "+ROW %d" % g, "grow", 0, run.gold >= g and b.rows < Board.MAX_SIZE)
+	_button(Rect2(r.position.x + w + 6, r.position.y, w, r.size.y), "+COLUMN %d" % g, "grow", 1, run.gold >= g and b.cols < Board.MAX_SIZE)
+
+
+## The words on your board and what each does, sliding out over r from the
+## side `from` points to. Tap one to light it up on the board.
+func _words_panel(S: Vector2, r: Rect2, from: Vector2) -> void:
+	if words_t <= 0.0:
+		return
+	var k := 1.0 - pow(1.0 - words_t, 3.0)
+	r.position += from * r.size * (1.0 - k)
+	draw_rect(r, Color("#2b241d"))
+	draw_rect(Rect2(r.position, Vector2(r.size.x, 2)), PICK)
+	var list := Fight.list(run.board).filter(func(e): return e.has("text"))
+	list.sort_custom(func(x, y): return x["dmg"] > y["dmg"])
+	var y := r.position.y + 10.0
+	if list.is_empty():
+		_text("NO WORDS YET", Vector2(r.position.x + 12, y + 16), 13, PAPER_DARK)
+	for e in list:
+		if y + 28 > r.end.y:
+			break
+		var row := Rect2(r.position.x + 8, y, r.size.x - 16, 26)
+		_round(row, CELL)
+		if e["key"] == sel_word:
+			_round(row, PICK, false, 2)
+		_text(e["text"], Vector2(row.position.x + 8, row.position.y + 18), 13)
+		var what := "%d DMG / %.1fS" % [roundi(e["dmg"]), e["every"]]
+		if e["freeze"] > 0.0:
+			what += "  FREEZE %.1fS" % e["freeze"]
+		if e["guard"] > 0.0:
+			what += "  +%d SHIELD" % roundi(e["guard"])
+		if e["heal"] > 0.0:
+			what += "  +%.1f HEAL" % e["heal"]
+		_text(what, Vector2(row.position.x, row.position.y + 18), 11, PAPER_DARK, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 8)
+		buttons.append([row, "word", e["key"]])
+		y += 30.0
 
 
 func _end_fight() -> void:
@@ -448,59 +585,79 @@ func _colours(b: Board) -> Dictionary:
 	return out
 
 
-## A board's size on screen, squares (or hexes) c across.
-func _extent(b: Board, c: float) -> Vector2:
+## Where each square sits on screen, squares (or hexes) c across, relative
+## to the board's top-left, and the board's size. A hex board can be turned:
+## angle, in radians.
+func _layout(b: Board, c: float, angle := 0.0) -> Dictionary:
+	var pos := {}
 	if not b.hex:
-		return Vector2(b.cols, b.rows) * c
-	return Vector2((b.cols + 0.5) * c, ((b.rows - 1) * HEX_ROW + 2.0 / sqrt(3.0)) * c)
+		for p in b.all_spaces():
+			pos[p] = (Vector2(p) + Vector2(0.5, 0.5)) * c
+		return {"pos": pos, "size": Vector2(b.cols, b.rows) * c}
+	# Sized as it will be once it stops turning; turning round its middle.
+	var snapped := roundf(angle / (PI / 3.0)) * PI / 3.0
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for p in b.spaces:
+		var v := Vector2(p.x + p.y * 0.5, p.y * HEX_ROW).rotated(snapped) * c
+		pos[p] = v
+		lo = lo.min(v)
+		hi = hi.max(v)
+	var m := Vector2(0.5, 1.0 / sqrt(3.0)) * c
+	var size := hi - lo + m * 2.0
+	for p in pos:
+		pos[p] = (pos[p] - lo + m - size * 0.5).rotated(angle - snapped) + size * 0.5
+	return {"pos": pos, "size": size}
+
+
+func _extent(b: Board, c: float, angle := 0.0) -> Vector2:
+	return _layout(b, c, angle)["size"]
 
 
 ## The middle of square p on a board with its top-left at o.
-func _centre(b: Board, o: Vector2, c: float, p: Vector2i) -> Vector2:
-	if not b.hex:
-		return o + (Vector2(p) + Vector2(0.5, 0.5)) * c
-	return o + Vector2(p.x + 0.5 + 0.5 * (p.y & 1), p.y * HEX_ROW + 1.0 / sqrt(3.0)) * c
+func _centre(b: Board, o: Vector2, c: float, p: Vector2i, angle := 0.0) -> Vector2:
+	return o + _layout(b, c, angle)["pos"][p]
 
 
 ## The biggest square size, up to most, that fits a board in w by h.
-func _fit(b: Board, w: float, h: float, most: float) -> float:
-	var e := _extent(b, 1.0)
+func _fit(b: Board, w: float, h: float, most: float, angle := 0.0) -> float:
+	var e := _extent(b, 1.0, angle)
 	return floorf(minf(most, minf(w / e.x, h / e.y)))
 
 
 ## A board with its top-left at o, squares c across. In a fight, side: which
 ## board it is (for its struck and frozen letters). Neighbouring letters of a
 ## word are joined, in the word's colour; on hexes, with an arrow the way it reads.
-func _board(b: Board, o: Vector2, c: float, action := "", side := -1) -> void:
+func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0.0) -> void:
 	# While a tile is held, it's off the board, and the square under it lights up.
 	var dropping: bool = action == "cell" and drag.get("moving", false)
 	if dropping and drag["action"] == "cell":
 		b = b.copy()
 		b.cells.erase(drag["arg"])
-	draw_rect(Rect2(o - Vector2(2, 2), _extent(b, c) + Vector2(4, 4)), CELL_LINE)
+	var lay := _layout(b, c, angle)
+	if not b.hex:
+		draw_rect(Rect2(o - Vector2(2, 2), lay["size"] + Vector2(4, 4)), CELL_LINE)
 	var cols := _colours(b)
 	var inset := maxf(1.5, c * 0.07)
 	var tiles := {}
-	for y in b.rows:
-		for x in b.cols:
-			var p := Vector2i(x, y)
-			var ctr := _centre(b, o, c, p)
-			var r := Rect2(ctr - Vector2(c, c) * 0.5 + Vector2(1, 1), Vector2(c - 2, c - 2))
-			var hit := r
-			if b.hex:
-				_shape(r, CELL)
-				hit = Rect2(ctr - Vector2(c, c * HEX_ROW) * 0.5, Vector2(c, c * HEX_ROW))
-			else:
-				draw_rect(r, CELL)
-			if action != "":
-				buttons.append([hit, action, p])
-			if not b.cells.has(p):
-				if dropping and hit.has_point(_held_centre(drag)):
-					_shape(r.grow(-inset), PICK, false, 2)
-				continue
-			tiles[p] = r.grow(-inset)
-			if side >= 0 and fight.fired[side].get(p, 99.0) < 0.25:
-				_shape(r, PICK)
+	for p in b.all_spaces():
+		var ctr: Vector2 = o + lay["pos"][p]
+		var r := Rect2(ctr - Vector2(c, c) * 0.5 + Vector2(1, 1), Vector2(c - 2, c - 2))
+		var hit := r
+		if b.hex:
+			_shape(r, CELL)
+			hit = Rect2(ctr - Vector2(c, c * HEX_ROW) * 0.5, Vector2(c, c * HEX_ROW))
+		else:
+			draw_rect(r, CELL)
+		if action != "":
+			buttons.append([hit, action, p])
+		if not b.cells.has(p):
+			if dropping and hit.has_point(_held_centre(drag)):
+				_shape(r.grow(-inset), PICK, false, 2)
+			continue
+		tiles[p] = r.grow(-inset)
+		if side >= 0 and fight.fired[side].get(p, 99.0) < 0.25:
+			_shape(r, PICK)
 	var ws := b.words()
 	for i in ws.size():
 		var way: Array = ws[i]["path"]
@@ -508,8 +665,16 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1) -> void:
 			_join(tiles[way[k]], tiles[way[k + 1]], palette[i % palette.size()], b.hex)
 			if Board.is_bend(b.cells[way[k + 1]]):
 				cols[way[k + 1]] = palette[i % palette.size()]
+	var lit := {}  # the word picked in the word list
+	if action == "cell" and show_words:
+		for w in ws:
+			if Fight.key_of(w) == sel_word:
+				for q in w["cells"]:
+					lit[q] = true
 	for p in tiles:
 		var t: Rect2 = tiles[p]
+		if lit.has(p):
+			_shape(t.grow(2.0 + sin(clock * 8.0)), PICK)
 		_tile(t, b.cells[p], cols[p], c >= 24.0)
 		if side >= 0 and fight.is_frozen(side, p):
 			_shape(t, Color(FROST, 0.45))
@@ -537,7 +702,7 @@ func _join(ta: Rect2, tb: Rect2, col: Color, arrow := false) -> void:
 	if arrow:
 		var m := (ea + eb) * 0.5
 		var k := h * 0.4
-		draw_colored_polygon(PackedVector2Array([m + d * k, m - d * k + n * k, m - d * k - n * k]), col.darkened(0.45))
+		draw_colored_polygon(PackedVector2Array([m + d * k * 1.2, m - d * k + n * k * 0.6, m - d * k - n * k * 0.6]), col.darkened(0.45))
 
 
 ## The curved corner where the neck meets a tile: P is where they meet, u runs
@@ -593,6 +758,10 @@ func _options(S: Vector2) -> void:
 	for i in ROTATIONS.size():
 		var r := Rect2(x + i * 98, y + 10, 92, 32)
 		_button(r, ROTATIONS[i], "rotate", ROTATIONS[i], true, PICK if rotate_mode == ROTATIONS[i] else PAPER)
+	y += 70.0
+	_text("TURN WORDS TO READ ACROSS", Vector2(x, y), 15)
+	_button(Rect2(x, y + 10, 92, 32), "ON", "orient", true, true, PICK if orient_words else PAPER)
+	_button(Rect2(x + 98, y + 10, 92, 32), "OFF", "orient", false, true, PAPER if orient_words else PICK)
 	_button(Rect2(S.x - 116, S.y - 50, 100, 36), "BACK", "menu")
 
 
@@ -608,17 +777,18 @@ func _camp(S: Vector2) -> void:
 	if S.x > S.y:
 		# Landscape: the board on the left, the shop on the right, the rack along the bottom.
 		var sx := maxf(320.0, S.x - 326.0)
-		var c := _fit(b, sx - 30.0, S.y - 94.0, 46.0)
-		_board(b, Vector2(12, 32), c, "cell")
+		var c := _fit(b, sx - 30.0, S.y - 128.0, 46.0, _my_turn())
+		_board(b, Vector2(12, 32), c, "cell", -1, shown_turn)
+		_board_buttons(Rect2(12, S.y - 86, 160, 28))
 		_shop(Vector2(sx, 32), 38.0, 42.0, Rect2(sx + Run.SHOP_SIZE * 42, 32, 62, 38), full)
-		_button(Rect2(sx, 78, 100, 26), "+ROW %d" % g, "grow", 0, run.gold >= g and b.rows < Board.MAX_SIZE)
-		_button(Rect2(sx + 106, 78, 100, 26), "+COLUMN %d" % g, "grow", 1, run.gold >= g and b.cols < Board.MAX_SIZE)
+		_grow_buttons(Rect2(sx, 78, 206, 26))
 		_standings(Vector2(sx, 116), minf(314.0, S.x - sx - 8), floorf(minf(22.0, (S.y - 176.0) / (Run.RIVALS + 1))))
 		var ry := S.y - 46
 		_rack(Vector2(12, ry), 36.0, 40.0)
 		if selected:
 			_button(Rect2(Run.RACK * 40 + 24, ry, 76, 36), "DELETE", "delete", 0, true, THEIRS)
 		_button(Rect2(S.x - 110, ry - 4, 100, 44), "FIGHT", "fight", 0, not b.cells.is_empty(), PICK)
+		_words_panel(S, Rect2(S.x * 0.5, 0, S.x * 0.5, S.y), Vector2(1, 0))
 		return
 	# Portrait: the board on top, then the shop, the rack, and FIGHT at the bottom.
 	var fy := S.y - 54
@@ -628,17 +798,19 @@ func _camp(S: Vector2) -> void:
 	_text("NEXT: " + run.rivals[run.foe].name, Vector2(10, 46), 13, THEIRS)
 	_button(Rect2(S.x - 92, 30, 84, 24), "PLAYERS", "players")
 	var top := 62.0
-	var c := _fit(b, S.x - 20.0, sy - 12.0 - top, 48.0)
-	var e := _extent(b, c)
-	var o := Vector2(floorf((S.x - e.x) * 0.5), floorf(top + (sy - 12.0 - top - e.y) * 0.5))
-	_board(b, o, c, "cell")
+	var bottom := sy - 44.0
+	var c := _fit(b, S.x - 20.0, bottom - top, 48.0, _my_turn())
+	var e := _extent(b, c, _my_turn())
+	var o := Vector2(floorf((S.x - e.x) * 0.5), floorf(top + (bottom - top - e.y) * 0.5))
+	_board(b, o, c, "cell", -1, shown_turn)
+	_board_buttons(Rect2(8, sy - 38, S.x - 16, 28))
 	_shop(Vector2(8, sy), 40.0, 44.0, Rect2(8 + Run.SHOP_SIZE * 44, sy, S.x - 16 - Run.SHOP_SIZE * 44, 40), full)
-	_button(Rect2(8, gy, 104, 30), "+ROW %d" % g, "grow", 0, run.gold >= g and b.rows < Board.MAX_SIZE)
-	_button(Rect2(118, gy, 118, 30), "+COLUMN %d" % g, "grow", 1, run.gold >= g and b.cols < Board.MAX_SIZE)
+	_grow_buttons(Rect2(8, gy, 228, 30))
 	if selected:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
 	_rack(Vector2(floorf((S.x - Run.RACK * 44) * 0.5) + 2, ry), 40.0, 44.0)
 	_button(Rect2(8, fy, S.x - 16, 44), "FIGHT", "fight", 0, not b.cells.is_empty(), PICK)
+	_words_panel(S, Rect2(0, sy - 40, S.x, S.y - sy + 40), Vector2(0, 1))
 	if show_players:
 		draw_rect(Rect2(Vector2.ZERO, S), Color(INK, 0.85))
 		_standings(Vector2(16, 60), S.x - 32, 30.0)
@@ -720,8 +892,8 @@ func _fight(S: Vector2) -> void:
 	if S.x > S.y:
 		# Landscape: side by side, health bars over the middle.
 		var mid := S.x * 0.5
-		c = minf(_fit(a, mid - 30.0, S.y - 80.0, 34.0), _fit(e, mid - 30.0, S.y - 80.0, 34.0))
-		oa = Vector2(mid - 16 - _extent(a, c).x, 62)
+		c = minf(_fit(a, mid - 30.0, S.y - 80.0, 34.0, _my_turn()), _fit(e, mid - 30.0, S.y - 80.0, 34.0))
+		oa = Vector2(mid - 16 - _extent(a, c, _my_turn()).x, 62)
 		oe = Vector2(mid + 16, 62)
 		bars = [Rect2(mid - 166, 34, 150, 12), Rect2(mid + 16, 34, 150, 12)]
 		_health(0, bars[0], true)
@@ -731,19 +903,19 @@ func _fight(S: Vector2) -> void:
 	else:
 		# Portrait: theirs on top, yours underneath, health bars at the top and bottom.
 		var mid := S.y * 0.5
-		c = minf(_fit(a, S.x - 20.0, mid - 92.0, 40.0), _fit(e, S.x - 20.0, mid - 92.0, 40.0))
+		c = minf(_fit(a, S.x - 20.0, mid - 92.0, 40.0, _my_turn()), _fit(e, S.x - 20.0, mid - 92.0, 40.0))
 		oe = Vector2(floorf((S.x - _extent(e, c).x) * 0.5), mid - 10 - _extent(e, c).y)
-		oa = Vector2(floorf((S.x - _extent(a, c).x) * 0.5), mid + 10)
+		oa = Vector2(floorf((S.x - _extent(a, c, _my_turn()).x) * 0.5), mid + 10)
 		bars = [Rect2(20, S.y - 34, S.x - 40, 12), Rect2(20, 50, S.x - 40, 12)]
 		_health(0, bars[0], false)
 		_health(1, bars[1], false)
 		_text("YOU", Vector2(20, S.y - 40), 12)
 		_text(run.rivals[run.foe].name, Vector2(20, 45), 12, THEIRS)
-	_board(a, oa, c, "", 0)
+	_board(a, oa, c, "", 0, shown_turn)
 	_board(e, oe, c, "", 1)
 	# Strikes in flight: a small square from the word to the other board's health.
 	for sh in fight.shots:
-		var from := _centre(fight.boards[sh["side"]], oa if sh["side"] == 0 else oe, c, sh["from"])
+		var from := _centre(fight.boards[sh["side"]], oa if sh["side"] == 0 else oe, c, sh["from"], shown_turn if sh["side"] == 0 else 0.0)
 		var to: Vector2 = bars[1 - sh["side"]].get_center()
 		var k: float = clampf(sh["t"] / 0.3, 0.0, 1.0)
 		var p := from.lerp(to, k)

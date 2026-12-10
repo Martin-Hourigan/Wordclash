@@ -45,7 +45,7 @@ static func list(b: Board) -> Array:
 	var best := Board.longest(ws)
 	for i in ws.size():
 		var w: Dictionary = ws[i]
-		var k := {"key": "%s%s%s" % [w["text"], w["cells"][0], w["across"]], "cells": w["cells"],
+		var k := {"key": key_of(w), "text": w["text"], "cells": w["cells"],
 			"dmg": 0.0, "every": EVERY, "freeze": 0.0, "guard": 0.0, "heal": 0.0}
 		for p in w["cells"]:
 			if best.get(p, -1) != i:
@@ -71,6 +71,11 @@ static func list(b: Board) -> Array:
 		out.append({"key": "loose%s" % p, "cells": [p], "dmg": Letters.TIER[b.cells[p]] * Letters.LOOSE,
 			"every": EVERY, "freeze": 0.0, "guard": 0.0, "heal": 0.0})
 	return out
+
+
+## A word's name, the same in a fight and out of one.
+static func key_of(w: Dictionary) -> String:
+	return "%s%s%s" % [w["text"], w["cells"][0], w["across"]]
 
 
 func step(dt: float) -> void:

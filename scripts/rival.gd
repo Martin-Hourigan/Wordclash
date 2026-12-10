@@ -43,7 +43,7 @@ func turn() -> void:
 			if not _place_best():
 				break
 	# Out of room: a bigger board, if it can afford one.
-	if board.cells.size() >= board.cols * board.rows / 2 and gold >= Run.GROW + Run.GROW_STEP * grown:
+	if board.cells.size() >= board.capacity() / 2 and gold >= Run.GROW + Run.GROW_STEP * grown:
 		var column := board.rows > board.cols
 		var cost := Run.GROW + Run.GROW_STEP * grown
 		if _grow(column):
@@ -61,6 +61,8 @@ func result(won: bool) -> void:
 
 ## Its front column is column 0, so a new column goes on at the right.
 func _grow(column: bool) -> bool:
+	if board.hex:
+		return board.grow(true)
 	if column:
 		if board.cols >= Board.MAX_SIZE:
 			return false
@@ -113,7 +115,7 @@ func _place_best() -> bool:
 	var have := _counts("".join(PackedStringArray(rack)))
 	var rack_mask := Letters.mask_of("".join(PackedStringArray(rack)))
 	var on_board := Letters.mask_of("".join(PackedStringArray(board.cells.values())))
-	var longest := maxi(board.cols, board.rows)
+	var longest := board.span()
 	var found := []
 	for e in Letters.entries():
 		var w: String = e[0]
@@ -151,15 +153,20 @@ func _try(w: String) -> bool:
 			if w[i] == board.cells[p]:
 				for a in ax:
 					spots.append([board.step(p, a, -i), a])
-	var rows := range(board.rows)
-	rows.shuffle()
-	for y in rows:
-		spots.append([Vector2i(0, y), ax[0]])
-	for a in ax.slice(1):
-		for x in board.cols:
-			spots.append([Vector2i(x, 0), a])
-		for y in board.rows:
-			spots.append([Vector2i(mini(1, board.cols - 1), y), a])
+	if board.hex:
+		# Hexes: anywhere, any line.
+		var all := board.all_spaces()
+		all.shuffle()
+		for p in all.slice(0, 20):
+			spots.append([p, ax[rng.randi() % ax.size()]])
+	else:
+		var rows := range(board.rows)
+		rows.shuffle()
+		for y in rows:
+			spots.append([Vector2i(0, y), ax[0]])
+		for x in mini(2, board.cols):
+			for y in board.rows:
+				spots.append([Vector2i(x, y), ax[1]])
 	for s in spots:
 		if _fits(w, s[0], s[1]):
 			return true
@@ -167,16 +174,15 @@ func _try(w: String) -> bool:
 
 
 func _fits(w: String, at: Vector2i, axis: Vector2i) -> bool:
+	for i in w.length():
+		var p := board.step(at, axis, i)
+		if not board.inside(p) or (board.cells.has(p) and board.cells[p] != w[i]):
+			return false
 	var trial := board.copy()
 	var used: Array[String] = []
 	for i in w.length():
 		var p := board.step(at, axis, i)
-		if not trial.inside(p):
-			return false
-		if trial.cells.has(p):
-			if trial.cells[p] != w[i]:
-				return false
-		else:
+		if not trial.cells.has(p):
 			trial.cells[p] = w[i]
 			used.append(w[i])
 	if used.is_empty():

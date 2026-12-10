@@ -52,26 +52,31 @@ func _initialize() -> void:
 	check(hx.words()[0]["cells"][0] == hx.step(Vector2i(1, 0), Board.HEX_AXES[2], 2), "its cells in reading order")
 	var pal := Board.new(5, 5, true)
 	for i in 4:
-		pal.place(Vector2i(i, 1), "NOON"[i])
+		pal.place(Vector2i(i - 2, 0), "NOON"[i])
 	check(_texts(pal) == ["NOON"], "a palindrome counts once", str(_texts(pal)))
 	# Bends: CA across into a wide bend, then T down-right: CAT. A sharp
 	# bend the wrong way round stops it.
 	var bd := Board.new(5, 5, true)
-	bd.place(Vector2i(0, 0), "C")
-	bd.place(Vector2i(1, 0), "A")
-	bd.place(Vector2i(2, 0), "W1")
-	bd.place(bd.step(Vector2i(2, 0), Board.HEX_DIRS[1]), "T")
+	bd.place(Vector2i(-2, 0), "C")
+	bd.place(Vector2i(-1, 0), "A")
+	bd.place(Vector2i(0, 0), "W1")
+	bd.place(bd.step(Vector2i(0, 0), Board.HEX_DIRS[1]), "T")
 	check(_texts(bd) == ["CAT"], "a word round a wide bend", str(_texts(bd)))
 	check(bd.words()[0]["path"].size() == 4, "its path goes through the bend")
-	bd.cells[Vector2i(2, 0)] = "S1"
+	bd.cells[Vector2i(0, 0)] = "S1"
 	check(_texts(bd).is_empty(), "a bend that doesn't face the word stops it", str(_texts(bd)))
 	# Round a sharp bend, the letters either side touch: AT, as well as CAT.
-	bd.cells.erase(bd.step(Vector2i(2, 0), Board.HEX_DIRS[1]))
-	bd.cells[Vector2i(2, 0)] = "S2"
-	bd.place(bd.step(Vector2i(2, 0), Board.HEX_DIRS[2]), "T")
+	bd.cells.erase(bd.step(Vector2i(0, 0), Board.HEX_DIRS[1]))
+	bd.cells[Vector2i(0, 0)] = "S2"
+	bd.place(bd.step(Vector2i(0, 0), Board.HEX_DIRS[2]), "T")
 	check(_texts(bd) == ["AT", "CAT"], "a word round a sharp bend", str(_texts(bd)))
 	check(Board.turned("S5") == "S0", "turning a bend goes round")
 	check(Fight.list(bd).size() == 1, "a bend doesn't strike on its own", str(Fight.list(bd).size()))
+	var hg := Board.new(5, 5, true)
+	check(hg.capacity() == 19, "a hex board starts as a hexagon of 19", str(hg.capacity()))
+	for i in 6:
+		hg.grow(true)
+	check(hg.capacity() == 37 and hg.ring == 3, "six sides make the next ring", str(hg.capacity()))
 	var hr := Rival.new(4, true)
 	for k in 4:
 		hr.turn()
