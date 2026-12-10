@@ -36,14 +36,15 @@ var cells := {}  # square (col, row) or hex (axial) -> letter
 var source := {}  # condensed: square -> the word its letter was spelled from
 
 
-func _init(c := 5, r := 5, is_hex := false) -> void:
+func _init(c := 5, r := 5, is_hex := false, hex_ring := HEX_RING) -> void:
 	cols = c
 	rows = r
 	hex = is_hex
 	if hex:
-		for q in range(-HEX_RING, HEX_RING + 1):
-			for s in range(-HEX_RING, HEX_RING + 1):
-				if distance(Vector2i(q, s)) <= HEX_RING:
+		ring = hex_ring
+		for q in range(-ring, ring + 1):
+			for s in range(-ring, ring + 1):
+				if distance(Vector2i(q, s)) <= ring:
 					spaces[Vector2i(q, s)] = true
 
 

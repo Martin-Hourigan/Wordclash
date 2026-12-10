@@ -104,3 +104,4 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: CONDENSED on hexes too.
 - Martin: gold has to be way less (could reroll ~10 times); maybe 1 or 2 a round. Done as: start 0, +1 a round win or lose (CONDENSED_GOLD), gold only buys rerolls (1 each after the free one).
 - Martin: remove the area limit, just a bigger square: 5x5, and the equivalent hexagon. Done as: squares 5x5, hexes the 19-hex hexagon, and no +SIDE in CONDENSED (REROLL takes its place). Rivals don't grow either.
+- Martin: make the arenas bigger, 7x7, and the same ratio for the hexagon. Done as: 7x7 squares, the 37-hex hexagon (7 across the middle), CONDENSED_SIZE / CONDENSED_RING.

@@ -33,7 +33,7 @@ var rng := RandomNumberGenerator.new()
 
 func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
 	condensed = is_condensed
-	board = Board.new(5, 5, hex)
+	board = Board.new(Run.CONDENSED_SIZE, Run.CONDENSED_SIZE, hex, Run.CONDENSED_RING) if condensed else Board.new(5, 5, hex)
 	if condensed:
 		gold = 0
 	if seed_value >= 0:

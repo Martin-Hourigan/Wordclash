@@ -20,6 +20,8 @@ const REROLL := 1
 const WIN_GOLD := 8
 const LOSE_GOLD := 6
 const CONDENSED_GOLD := 1  # condensed: gold a round, win or lose (from 0); it only buys rerolls
+const CONDENSED_SIZE := 7  # condensed: a 7x7 board, or a hexagon 7 hexes across
+const CONDENSED_RING := 3
 const GROW := 5  # the first +SIDE; each one after costs GROW_STEP more
 const GROW_STEP := 2  # and every round it gets 1 cheaper, down to 0, until bought
 
@@ -51,7 +53,7 @@ var rng := RandomNumberGenerator.new()
 
 func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
 	condensed = is_condensed
-	board = Board.new(5, 5, hex)
+	board = Board.new(CONDENSED_SIZE, CONDENSED_SIZE, hex, CONDENSED_RING) if condensed else Board.new(5, 5, hex)
 	if condensed:
 		gold = 0
 	if seed_value >= 0:
