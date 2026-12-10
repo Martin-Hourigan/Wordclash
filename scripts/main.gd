@@ -845,17 +845,14 @@ func _menu(S: Vector2) -> void:
 	_text("v" + str(ProjectSettings.get_setting("application/config/version")), Vector2(0, S.y - 10), 11, PAPER_DARK, HORIZONTAL_ALIGNMENT_CENTER, S.x)
 
 
-## After the mode, the shape. Condensed is squares only for now.
+## After the mode, the shape.
 func _shape_menu(S: Vector2) -> void:
 	var w := 200.0
 	var x := (S.x - w) * 0.5
 	var y := floorf(S.y * 0.3)
 	_text("CONDENSED" if menu_condensed else "CLASSIC", Vector2(0, y - 16), 18, PAPER, HORIZONTAL_ALIGNMENT_CENTER, S.x)
 	_button(Rect2(x, y, w, 40), "SQUARES", "play", false, true, PICK)
-	if menu_condensed:
-		_button(Rect2(x, y + 48, w, 40), "HEXES", "none", 0, false)
-	else:
-		_button(Rect2(x, y + 48, w, 40), "HEXES", "play", true, true, PICK)
+	_button(Rect2(x, y + 48, w, 40), "HEXES", "play", true, true, PICK)
 	_button(Rect2(x, y + 98, w, 34), "BACK", "menu")
 
 
@@ -907,16 +904,17 @@ func _camp(S: Vector2) -> void:
 	if S.x > S.y:
 		# Landscape: the board on the left, the shop on the right, the rack along the bottom.
 		var sx := maxf(320.0, S.x - 326.0)
-		var c := _fit(b, sx - 30.0, S.y - 128.0, 64.0 if run.condensed else 46.0, _my_turn())
+		var c := _fit(b, sx - 30.0, S.y - 128.0, 46.0, _my_turn())
 		_board(b, Vector2(12, 32), c, "cell", -1, shown_turn)
 		_board_buttons(Rect2(12, S.y - 86, 160, 28))
 		if run.condensed:
 			_spell_row(Vector2(sx, 32), 42.0, Rect2(S.x - 70, 32, 62, 38))
 		else:
 			_shop(Vector2(sx, 32), 38.0, 42.0, Rect2(sx + Run.SHOP_SIZE * 42, 32, 62, 38), full)
-		_grow_buttons(Rect2(sx, 78, 206, 26))
 		if run.condensed:
-			_reroll_button(Rect2(sx + 110, 78, 96, 26))
+			_reroll_button(Rect2(sx, 78, 103, 26))
+		else:
+			_grow_buttons(Rect2(sx, 78, 206, 26))
 		_standings(Vector2(sx, 116), minf(314.0, S.x - sx - 8), floorf(minf(22.0, (S.y - 176.0) / (Run.RIVALS + 1))))
 		var ry := S.y - 46
 		_rack(Vector2(12, ry), 36.0, 40.0)
@@ -934,7 +932,7 @@ func _camp(S: Vector2) -> void:
 	_button(Rect2(S.x - 92, 30, 84, 24), "PLAYERS", "players")
 	var top := 62.0
 	var bottom := sy - 44.0
-	var c := _fit(b, S.x - 20.0, bottom - top, 72.0 if run.condensed else 48.0, _my_turn())
+	var c := _fit(b, S.x - 20.0, bottom - top, 48.0, _my_turn())
 	var e := _extent(b, c, _my_turn())
 	var o := Vector2(floorf((S.x - e.x) * 0.5), floorf(top + (bottom - top - e.y) * 0.5))
 	_board(b, o, c, "cell", -1, shown_turn)
@@ -943,9 +941,10 @@ func _camp(S: Vector2) -> void:
 		_spell_row(Vector2(8, sy), 44.0, Rect2(S.x - 80, sy, 72, 40))
 	else:
 		_shop(Vector2(8, sy), 40.0, 44.0, Rect2(8 + Run.SHOP_SIZE * 44, sy, S.x - 16 - Run.SHOP_SIZE * 44, 40), full)
-	_grow_buttons(Rect2(8, gy, 228, 30))
 	if run.condensed:
-		_reroll_button(Rect2(128, gy, 100, 30))
+		_reroll_button(Rect2(8, gy, 114, 30))
+	else:
+		_grow_buttons(Rect2(8, gy, 228, 30))
 	if selected:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
 	_rack(Vector2(floorf((S.x - Run.RACK * 44) * 0.5) + 2, ry), 40.0, 44.0)

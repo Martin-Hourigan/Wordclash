@@ -99,3 +99,8 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: words can go in any direction; on squares too ("facing up or what have you"). Done as: rows and columns read either way (like hex lines), arrows on the necks on squares too. Not diagonals (ask).
 - Martin: squares can rotate, in all modes: drag spin + TURN, a quarter at a time, words auto-turn to read across.
 - Martin: CONDENSED keeps drag and drop; a confirm to enter the word so it becomes the word, then place it. Done as: ENTER next to the spelling row; the entered word is one tile (its first letter, the word beside it) to drag or tap onto the board, or drag back to the rack to undo; one entered word at a time; REROLL moved next to +SIDE; rack letters drag into the spelling row and back out.
+
+## CONDENSED: hexes, slow gold, bigger fixed board
+- Martin: CONDENSED on hexes too.
+- Martin: gold has to be way less (could reroll ~10 times); maybe 1 or 2 a round. Done as: start 0, +1 a round win or lose (CONDENSED_GOLD), gold only buys rerolls (1 each after the free one).
+- Martin: remove the area limit, just a bigger square: 5x5, and the equivalent hexagon. Done as: squares 5x5, hexes the 19-hex hexagon, and no +SIDE in CONDENSED (REROLL takes its place). Rivals don't grow either.

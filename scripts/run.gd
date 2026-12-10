@@ -6,7 +6,8 @@ extends RefCounted
 ## more lives the later the round. Last one standing wins.
 ## Condensed: no shop. Each round the rack fills up to seven free letters; you
 ## spell words from it, and each word puts only its first letter on the board,
-## where it strikes as the whole word. One reroll a round is free.
+## where it strikes as the whole word. One reroll a round is free. The board
+## stays its starting size, and gold comes slowly: it only buys rerolls.
 ## All numbers are placeholders.
 
 const START_GOLD := 10
@@ -18,6 +19,7 @@ const SHOP_SIZE := 6
 const REROLL := 1
 const WIN_GOLD := 8
 const LOSE_GOLD := 6
+const CONDENSED_GOLD := 1  # condensed: gold a round, win or lose (from 0); it only buys rerolls
 const GROW := 5  # the first +SIDE; each one after costs GROW_STEP more
 const GROW_STEP := 2  # and every round it gets 1 cheaper, down to 0, until bought
 
@@ -49,7 +51,9 @@ var rng := RandomNumberGenerator.new()
 
 func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
 	condensed = is_condensed
-	board = Board.new(3, 3, false) if condensed else Board.new(5, 5, hex)
+	board = Board.new(5, 5, hex)
+	if condensed:
+		gold = 0
 	if seed_value >= 0:
 		rng.seed = seed_value
 		lobby_rng.seed = seed_value + 1
@@ -240,7 +244,10 @@ func grow_cost() -> int:
 	return grow_price(grown, grow_off)
 
 
+## Condensed boards don't grow.
 func grow() -> bool:
+	if condensed:
+		return false
 	var cost := grow_cost()
 	var shift := board.grow_shift()
 	if gold < cost or not board.grow():
@@ -308,7 +315,7 @@ func result(won: bool) -> void:
 	_settle(them, not won, cost)
 	lost = 0 if won else cost
 	lives -= lost
-	gold += WIN_GOLD if won else LOSE_GOLD
+	gold += CONDENSED_GOLD if condensed else (WIN_GOLD if won else LOSE_GOLD)
 	grow_off += 1
 	round_no += 1
 	if over():

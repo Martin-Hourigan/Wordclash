@@ -187,7 +187,8 @@ func _initialize() -> void:
 	# Condensed: a free rack of seven, a word puts its first letter down and
 	# strikes as the whole word; one free reroll a round.
 	var cd := Run.new(3, false, true)
-	check(cd.rack.size() == Run.RACK and cd.board.cols == 3 and cd.shop.is_empty(), "condensed: seven free letters, a 3x3 board", str(cd.rack))
+	check(cd.rack.size() == Run.RACK and cd.board.cols == 5 and cd.shop.is_empty() and cd.gold == 0, "condensed: seven free letters, a 5x5 board, no gold", str(cd.rack))
+	check(not cd.grow(), "condensed: the board doesn't grow")
 	cd.rack.assign(["C", "A", "T", "S", "E", "E", "E"])
 	check(not cd.spell([2, 0, 1], Vector2i(1, 1)) and cd.board.cells.is_empty(), "condensed: TCA isn't a word, nothing goes down")
 	check(cd.enter([0, 1, 2, 3]) and cd.entered == "CATS" and cd.rack.size() == 3, "condensed: entering CATS", str(cd.rack))
@@ -206,6 +207,15 @@ func _initialize() -> void:
 		crv.turn()
 		crv.result(true)
 	check(crv.board.cells.size() > 0 and crv.board.source.size() == crv.board.cells.size(), "condensed: a rival spells and places first letters", str(crv.board.source))
+	var hcd := Run.new(5, true, true)
+	hcd.rack.assign(["C", "A", "T", "E", "E", "E", "E"])
+	check(hcd.board.capacity() == 19 and hcd.spell([0, 1, 2], Vector2i(-1, 0)) and hcd.board.cells[Vector2i(-1, 0)] == "C", "condensed hexes: 19 hexes, CAT puts down its C")
+	var hrv := Rival.new(6, true, true)
+	hrv.turn()
+	check(hrv.board.source.size() > 0, "condensed hexes: a rival places letters", str(hrv.board.source))
+	var g1 := hcd.gold
+	hcd.result(true)
+	check(hcd.gold == g1 + Run.CONDENSED_GOLD, "condensed: a round pays 1 gold", str(hcd.gold))
 	var saver := Run.new(2)
 	check(Fight.new(saver.board, saver.enemy, 1).play_out() == 1, "an empty board can fight (and loses)")
 	var losses := 0

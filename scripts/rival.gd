@@ -33,7 +33,9 @@ var rng := RandomNumberGenerator.new()
 
 func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
 	condensed = is_condensed
-	board = Board.new(3, 3, false) if condensed else Board.new(5, 5, hex)
+	board = Board.new(5, 5, hex)
+	if condensed:
+		gold = 0
 	if seed_value >= 0:
 		rng.seed = seed_value + 7919
 	else:
@@ -52,7 +54,7 @@ func turn() -> void:
 					break
 	# Out of room: a bigger board, if it can afford one.
 	var cost := Run.grow_price(grown, grow_off)
-	if board.cells.size() >= board.capacity() / 2 and gold >= cost and board.grow():
+	if not condensed and board.cells.size() >= board.capacity() / 2 and gold >= cost and board.grow():
 		gold -= cost
 		grown += 1
 		grow_off = 0
@@ -63,7 +65,7 @@ func alive() -> bool:
 
 
 func result(won: bool) -> void:
-	gold += Run.WIN_GOLD if won else Run.LOSE_GOLD
+	gold += Run.CONDENSED_GOLD if condensed else (Run.WIN_GOLD if won else Run.LOSE_GOLD)
 	grow_off += 1
 
 
