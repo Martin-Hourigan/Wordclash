@@ -199,6 +199,28 @@ func dirs() -> Array[Vector2i]:
 	return HEX_DIRS if hex else SQUARE_DIRS
 
 
+## The letters in groups that touch, biggest group first.
+func clumps() -> Array:
+	var out := []
+	var seen := {}
+	for p in cells:
+		if seen.has(p):
+			continue
+		var group: Array[Vector2i] = []
+		var todo: Array[Vector2i] = [p]
+		seen[p] = true
+		while not todo.is_empty():
+			var q: Vector2i = todo.pop_back()
+			group.append(q)
+			for d in dirs():
+				if cells.has(q + d) and not seen.has(q + d):
+					seen[q + d] = true
+					todo.append(q + d)
+		out.append(group)
+	out.sort_custom(func(a, b): return a.size() > b.size())
+	return out
+
+
 ## One step on from p going way d: [the square, the way on from it], or []
 ## if there's no letter there, or a bend that doesn't take a word from that side.
 func _next(p: Vector2i, d: int) -> Array:

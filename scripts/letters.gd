@@ -42,14 +42,16 @@ const BEND_CHANCE := 0.0  # each shop slot on hexes is a bend this often (off fo
 
 static var _words := {}
 static var _by_len := {}
-static var _entries := []  # [word, mask of its letters]
+static var _entries := []  # [common word, mask of its letters]
 
 
-## Damage multiplier for a word of n letters.
+## Damage multiplier for a word of n letters: each letter past three adds
+## 0.1 more than the one before (x1.2, x1.5, x1.9, x2.4, x3.0...).
 static func length_bonus(n: int) -> float:
 	if n <= 2:
 		return 0.75
-	return 1.0 + 0.2 * (n - 3)
+	var m := n - 3
+	return 1.0 + 0.2 * m + 0.05 * m * (m - 1)
 
 
 static func price(l: String) -> int:
@@ -92,12 +94,17 @@ static func mask_of(w: String) -> int:
 	return m
 
 
-## Every word with its letter mask, for finding words a rack can make.
+## The common words with their letter masks, for rivals finding words a rack
+## can make (they spell everyday words, not every word in the list).
 static func entries() -> Array:
 	if _entries.is_empty():
 		_load()
-		for w in _words:
-			_entries.append([w, mask_of(w)])
+		var f := FileAccess.open("res://data/common.txt", FileAccess.READ)
+		for w in f.get_as_text().split("
+", false):
+			w = w.strip_edges()
+			if _words.has(w):
+				_entries.append([w, mask_of(w)])
 	return _entries
 
 

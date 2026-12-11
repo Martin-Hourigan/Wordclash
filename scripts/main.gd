@@ -71,6 +71,19 @@ var board_box := Rect2()
 var hex_tilt := 0.0  # while a board is part-way round, its tiles lean with it
 var spell_rect := Rect2()  # condensed: the row being spelled in  # where your board is drawn in the shop: drag on it to spin it
 var clock := 0.0
+var orbits: Array = [[[], 0.0], [[], 0.0]]  # each side's clumps in a fight, as _orbits gives them
+var cell_at: Array = [{}, {}]  # where each side's letters were last drawn in a fight
+var list_open := true  # the fight's word list is out
+var list_t := 1.0  # it sliding out, 0-1
+var list_scroll := 0.0
+var list_rect := Rect2()
+const ORBIT_TILE := 22.0  # tile size in a fight, at most
+const ORBIT_GAP := 0.4  # tile widths between clumps
+const SHIP_TURN := 40.0  # seconds for the biggest clump to turn once
+const SPIN := 20.0  # the same, for the other clumps
+const PAIR_TURN := 8.0  # two of a size circling each other
+const ORBIT_SLOW := 15.0  # seconds round, for the nearest orbit
+const ORBIT_FAST := 6.0  # and the furthest
 
 # updates (phones): the latest release on GitHub, downloaded and handed to the installer
 var http: HTTPRequest
@@ -139,7 +152,7 @@ func _ready() -> void:
 			mode = "camp"
 	if flags.has("options"):
 		mode = "options"
-	if flags.has("march"):
+	if flags.has("march") or flags.has("fight"):
 		_start_fight()
 
 
@@ -191,6 +204,10 @@ func _start_fight() -> void:
 	sel_rack = -1
 	sel_cell = NO_CELL
 	fight = Fight.new(run.board, run.enemy, seed_value)
+	orbits = [_orbits(fight.boards[0]), _orbits(fight.boards[1])]
+	show_words = false
+	list_open = true
+	list_scroll = 0.0
 	run.start_round()
 	mode = "fight"
 
@@ -203,6 +220,7 @@ func _process(dt: float) -> void:
 		turn_speed += ((view_turn * _step() - shown_turn) * TURN_PULL - turn_speed * TURN_DAMP) * h
 		shown_turn += turn_speed * h
 	words_t = move_toward(words_t, 1.0 if show_words else 0.0, dt * 6.0)
+	list_t = move_toward(list_t, 1.0 if list_open else 0.0, dt * 5.0)
 	if mode == "fight":
 		for i in speed:
 			fight.step(dt)
@@ -222,6 +240,18 @@ func _unhandled_input(e: InputEvent) -> void:
 				if not drag.get("spin", false):
 					sel_rack = -1
 					sel_cell = NO_CELL
+			if drag.has("list") and drag["moving"]:
+				var dx: float = e.position.x - drag["from"].x
+				var dy: float = e.position.y - drag["from"].y
+				if drag["list"] and dx < -30.0 and absf(dx) > absf(dy):
+					list_open = false
+					drag = {}
+				elif not drag["list"] and dx > 20.0:
+					list_open = true
+					drag = {}
+				elif drag["list"]:
+					list_scroll = drag["scroll"] - dy
+				return
 			if drag.get("spin", false) and drag["moving"]:
 				var mid := board_box.get_center()
 				shown_turn += wrapf((e.position - mid).angle() - (was - mid).angle(), -PI, PI)
@@ -235,6 +265,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		var d := drag
 		drag = {}
+		if d.has("list"):
+			if not d["list"] and not d["moving"]:
+				list_open = true
+			return
 		if d.get("spin", false) and d["moving"]:
 			view_turn = roundi(shown_turn / _step())
 		elif d["moving"]:
@@ -255,6 +289,14 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 		show_words = false
 		return
+	# The fight's word list: swiped away, back from the left edge, or scrolled.
+	if mode == "fight" and fight.winner < 0:
+		if list_t > 0.5 and list_rect.has_point(p):
+			drag = {"list": true, "from": p, "at": p, "moving": false, "scroll": list_scroll}
+			return
+		if list_t <= 0.0 and p.x < 28.0:
+			drag = {"list": false, "from": p, "at": p, "moving": false}
+			return
 	var spin_ok := mode == "camp" and board_box.has_point(p)
 	for b in buttons:
 		if (b[0] as Rect2).has_point(p):
@@ -1069,53 +1111,213 @@ func _health(s: int, r: Rect2, from_right: bool) -> void:
 
 
 func _fight(S: Vector2) -> void:
-	var a := fight.boards[0]
-	var e := fight.boards[1]
-	var oa: Vector2
-	var oe: Vector2
-	var c: float
+	# The word list slides in from the left, and the two sides move over for it.
+	var k := 1.0 - pow(1.0 - list_t, 3.0)
+	var lw := 150.0 if S.x > S.y else 116.0
+	var off := lw * k
+	var halves: Array[Rect2] = []
 	var bars: Array[Rect2] = []
 	if S.x > S.y:
-		# Landscape: side by side, health bars over the middle.
-		var mid := S.x * 0.5
-		c = minf(_fit(a, mid - 30.0, S.y - 80.0, 34.0, _my_turn()), _fit(e, mid - 30.0, S.y - 80.0, 34.0))
-		oa = Vector2(mid - 16 - _extent(a, c, _my_turn()).x, 62)
-		oe = Vector2(mid + 16, 62)
-		bars = [Rect2(mid - 166, 34, 150, 12), Rect2(mid + 16, 34, 150, 12)]
+		# Landscape: you on the left, them on the right, a line between.
+		var mid := off + (S.x - off) * 0.5
+		var top := 56.0
+		halves = [Rect2(off + 8, top, mid - off - 16, S.y - top - 8), Rect2(mid + 8, top, S.x - mid - 16, S.y - top - 8)]
+		draw_line(Vector2(mid, top - 4), Vector2(mid, S.y - 6), CELL, 2.0)
+		var bw := minf(150.0, mid - off - 24)
+		bars = [Rect2(mid - 16 - bw, 34, bw, 12), Rect2(mid + 16, 34, bw, 12)]
 		_health(0, bars[0], true)
 		_health(1, bars[1], false)
-		_text("YOU", Vector2(bars[0].position.x, 30), 11, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 150)
+		_text("YOU", Vector2(bars[0].position.x, 30), 11, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, bw)
 		_text(run.rivals[run.foe].name, Vector2(bars[1].position.x, 30), 11, THEIRS)
 	else:
-		# Portrait: theirs on top, yours underneath, health bars at the top and bottom.
+		# Portrait: theirs on top, yours underneath, a line between.
 		var mid := S.y * 0.5
-		c = minf(_fit(a, S.x - 20.0, mid - 92.0, 40.0, _my_turn()), _fit(e, S.x - 20.0, mid - 92.0, 40.0))
-		oe = Vector2(floorf((S.x - _extent(e, c).x) * 0.5), mid - 10 - _extent(e, c).y)
-		oa = Vector2(floorf((S.x - _extent(a, c, _my_turn()).x) * 0.5), mid + 10)
-		bars = [Rect2(20, S.y - 34, S.x - 40, 12), Rect2(20, 50, S.x - 40, 12)]
+		halves = [Rect2(off + 8, mid + 8, S.x - off - 16, S.y - 48 - mid - 8), Rect2(off + 8, 68, S.x - off - 16, mid - 76)]
+		draw_line(Vector2(off + 6, mid), Vector2(S.x - 6, mid), CELL, 2.0)
+		bars = [Rect2(off + 20, S.y - 34, S.x - off - 40, 12), Rect2(off + 20, 50, S.x - off - 40, 12)]
 		_health(0, bars[0], false)
 		_health(1, bars[1], false)
-		_text("YOU", Vector2(20, S.y - 40), 12)
-		_text(run.rivals[run.foe].name, Vector2(20, 45), 12, THEIRS)
-	_board(a, oa, c, "", 0, shown_turn)
-	_board(e, oe, c, "", 1)
+		_text("YOU", Vector2(off + 20, S.y - 40), 12)
+		_text(run.rivals[run.foe].name, Vector2(off + 20, 45), 12, THEIRS)
+	# Each side's tiles as big as fit its half (up to ORBIT_TILE).
+	for s in 2:
+		var c := ORBIT_TILE
+		if orbits[s][1] > 0.0:
+			c = minf(c, (minf(halves[s].size.x, halves[s].size.y) * 0.5 - 2.0) / orbits[s][1])
+		_orbit(s, halves[s].get_center(), c)
 	# Strikes in flight: a small square from the word to the other board's health.
 	for sh in fight.shots:
-		var from := _centre(fight.boards[sh["side"]], oa if sh["side"] == 0 else oe, c, sh["from"], shown_turn if sh["side"] == 0 else 0.0)
+		var from: Vector2 = cell_at[sh["side"]].get(sh["from"], halves[sh["side"]].get_center())
 		var to: Vector2 = bars[1 - sh["side"]].get_center()
-		var k: float = clampf(sh["t"] / 0.3, 0.0, 1.0)
-		var p := from.lerp(to, k)
+		var t: float = clampf(sh["t"] / 0.3, 0.0, 1.0)
+		var p := from.lerp(to, t)
 		draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), PICK if sh["side"] == 0 else THEIRS)
+	_fight_list(S, Rect2(off - lw, 30, lw, S.y - 30))
 	_text("ROUND %d" % run.round_no, Vector2(10, 18), 15)
 	_button(Rect2(S.x - 56, 4, 48, 24), "x%d" % speed, "speed")
 	if fight.winner >= 0:
 		var won := fight.winner == 0
 		draw_rect(Rect2(0, S.y * 0.5 - 40, S.x, 64), Color(INK, 0.85))
 		_text("VICTORY" if won else "DEFEAT", Vector2(0, S.y * 0.5 - 2), 30, PAPER, HORIZONTAL_ALIGNMENT_CENTER, S.x)
-		var got := "+%d GOLD" % (Run.WIN_GOLD if won else Run.LOSE_GOLD)
+		var got := "+%d GOLD" % (Run.CONDENSED_GOLD if run.condensed else (Run.WIN_GOLD if won else Run.LOSE_GOLD))
 		if not won:
 			got += "    -%d LIVES" % run.loss_cost()
 		_text(got, Vector2(0, S.y * 0.5 + 16), 13, PICK, HORIZONTAL_ALIGNMENT_CENTER, S.x)
+
+
+## Where a square sits on a board's grid, one tile width apart.
+func _grid_at(b: Board, p: Vector2i) -> Vector2:
+	return Vector2(p.x + p.y * 0.5, p.y * HEX_ROW) if b.hex else Vector2(p)
+
+
+## A board's clumps set up to orbit, in tile widths: [units, how far out the
+## outermost reaches]. The biggest clump (or two of a size) sits in the middle;
+## the rest circle it, one orbit each, smaller ones further out. Clumps within
+## a letter of each other's size pair up and circle each other.
+func _orbits(b: Board) -> Array:
+	var bodies := []
+	for g in b.clumps():
+		var mid := Vector2.ZERO
+		for p in g:
+			mid += _grid_at(b, p)
+		mid /= g.size()
+		var base := {}
+		var rad := 0.0
+		for p in g:
+			base[p] = _grid_at(b, p) - mid
+			rad = maxf(rad, (base[p] as Vector2).length() + 0.55)
+		bodies.append({"cells": g, "base": base, "rad": rad, "mass": float(g.size())})
+	var units := []
+	var i := 0
+	while i < bodies.size():
+		var one: Dictionary = bodies[i]
+		if i + 1 < bodies.size() and one["mass"] - bodies[i + 1]["mass"] <= 1.0:
+			var two: Dictionary = bodies[i + 1]
+			# Each sits off the shared middle by the other's share of the weight.
+			var sep: float = one["rad"] + two["rad"] + ORBIT_GAP
+			var d0: float = sep * two["mass"] / (one["mass"] + two["mass"])
+			units.append({"bodies": [one, two], "arms": [d0, d0 - sep], "rad": maxf(d0 + one["rad"], sep - d0 + two["rad"])})
+			i += 2
+		else:
+			units.append({"bodies": [one], "arms": [0.0], "rad": one["rad"]})
+			i += 1
+	# The rest share orbits, evenly spaced round each one, as many as fit.
+	var rings := []
+	var edge := 0.0
+	for n in units.size():
+		var u: Dictionary = units[n]
+		if n == 0:
+			u["orbit"] = 0.0
+			edge = u["rad"]
+			continue
+		if not rings.is_empty():
+			var ring: Array = rings[-1]
+			var r: float = ring[0]["orbit"]
+			var widest: float = ring[0]["rad"]
+			if (ring.size() + 1) * (widest * 2.0 + ORBIT_GAP) <= TAU * r:
+				u["orbit"] = r
+				ring.append(u)
+				continue
+			edge = r + widest
+		u["orbit"] = edge + ORBIT_GAP + u["rad"]
+		rings.append([u])
+	if not rings.is_empty():
+		edge = rings[-1][0]["orbit"] + rings[-1][0]["rad"]
+	units[0]["period"] = 1.0
+	units[0]["phase"] = 0.0
+	for ri in rings.size():
+		for j in rings[ri].size():
+			rings[ri][j]["period"] = lerpf(ORBIT_SLOW, ORBIT_FAST, ri / maxf(1.0, rings.size() - 1.0))
+			rings[ri][j]["phase"] = ri * 2.4 + j * TAU / rings[ri].size()
+	return [units, edge]
+
+
+## A side's clumps, moving round the middle ctr, tiles c across.
+func _orbit(s: int, ctr: Vector2, c: float) -> void:
+	var b: Board = fight.boards[s]
+	var ws := b.words()
+	var cols := _colours(b)
+	cell_at[s].clear()
+	var units: Array = orbits[s][0]
+	for n in units.size():
+		var u: Dictionary = units[n]
+		var at: Vector2 = ctr + Vector2.from_angle(u["phase"] + TAU * clock / u["period"]) * u["orbit"] * c
+		var pair := Vector2.from_angle(u["phase"] + TAU * clock / PAIR_TURN)
+		for j in u["bodies"].size():
+			var turn := TAU * clock / SHIP_TURN
+			if n > 0 or u["bodies"].size() > 1:
+				turn = (TAU * clock / SPIN + u["phase"]) * (1.0 if (n + j) % 2 == 0 else -1.0)
+			_clump(s, b, u["bodies"][j], at + pair * u["arms"][j] * c, c, turn, ws, cols)
+
+
+## One clump of a side's letters, its middle at ctr, turned by angle; the
+## tiles turn with it, the letters on them stay upright.
+func _clump(s: int, b: Board, body: Dictionary, ctr: Vector2, c: float, angle: float, ws: Array, cols: Dictionary) -> void:
+	hex_tilt = angle - snappedf(angle, _turn_step(b))
+	var inset := maxf(1.5, c * 0.07)
+	var tiles := {}
+	for p in body["cells"]:
+		var at: Vector2 = ctr + ((body["base"][p] as Vector2) * c).rotated(angle)
+		cell_at[s][p] = at
+		var r := Rect2(at - Vector2(c, c) * 0.5 + Vector2(1, 1), Vector2(c - 2, c - 2))
+		_shape(r, PICK if fight.fired[s].get(p, 99.0) < 0.25 else CELL)
+		tiles[p] = r.grow(-inset)
+	for i in ws.size():
+		var way: Array = ws[i]["path"]
+		if not tiles.has(way[0]):
+			continue
+		for q in way.size() - 1:
+			_join(tiles[way[q]], tiles[way[q + 1]], palette[i % palette.size()], true)
+			if Board.is_bend(b.cells[way[q + 1]]):
+				cols[way[q + 1]] = palette[i % palette.size()]
+	for p in tiles:
+		_tile(tiles[p], b.cells[p], cols[p], c >= 24.0)
+		if fight.is_frozen(s, p):
+			_shape(tiles[p], Color(FROST, 0.45))
+	hex_tilt = 0.0
+
+
+## Every word in the fight, both sides, longest first, with what one strike
+## does; a word lights up as it strikes. Swipe it away to the left; while it's
+## away, a tab at the left edge (or a swipe from there) brings it back.
+func _fight_list(S: Vector2, r: Rect2) -> void:
+	list_rect = r
+	if list_t <= 0.0:
+		var tab := Rect2(0, S.y * 0.5 - 28, 12, 56)
+		draw_rect(tab, CELL)
+		draw_colored_polygon(PackedVector2Array([Vector2(3, S.y * 0.5 - 6), Vector2(9, S.y * 0.5), Vector2(3, S.y * 0.5 + 6)]), PAPER_DARK)
+		return
+	draw_rect(r, Color("#2b241d"))
+	draw_rect(Rect2(r.end.x - 2, r.position.y, 2, r.size.y), CELL)
+	var rows := []
+	for s in 2:
+		var b: Board = fight.boards[s]
+		for e in fight.strikers[s]:
+			var text: String = e.get("text", b.cells[e["cells"][0]])
+			rows.append([s, text, e, e.has("text")])
+	rows.sort_custom(func(x, y):
+		if x[3] != y[3]:
+			return x[3]
+		if x[1].length() != y[1].length():
+			return x[1].length() > y[1].length()
+		return x[2]["dmg"] > y[2]["dmg"])
+	var step := 16.0
+	list_scroll = clampf(list_scroll, 0.0, maxf(0.0, rows.size() * step + 8.0 - r.size.y))
+	var y := r.position.y + 4.0 - list_scroll
+	for row in rows:
+		if y > r.end.y:
+			break
+		if y + step > r.position.y:
+			var line := Rect2(r.position.x + 4, y, r.size.x - 10, step - 2)
+			if fight.struck[row[0]].get(row[2]["key"], 99.0) < 0.25:
+				draw_rect(line, Color(PICK, 0.35))
+			var col := PAPER if row[0] == 0 else THEIRS
+			if not row[3]:
+				col = col.darkened(0.35)
+			_text(row[1], Vector2(line.position.x + 2, line.position.y + 11), 11, col)
+			_text("%.1f" % row[2]["dmg"], Vector2(line.position.x, line.position.y + 11), 10, PAPER_DARK, HORIZONTAL_ALIGNMENT_RIGHT, line.size.x - 2)
+		y += step
+	draw_rect(Rect2(r.position.x, 0, r.size.x - 2, r.position.y), BG)
 
 
 func _over(S: Vector2) -> void:

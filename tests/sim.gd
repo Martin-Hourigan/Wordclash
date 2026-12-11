@@ -43,7 +43,13 @@ func _initialize() -> void:
 	for k in Fight.list(b):
 		hits[k["text"]] = k["dmg"]
 	check(hits.size() == 2 and is_equal_approx(hits["CAT"], 4.0 * Letters.length_bonus(3)), "the shared C counts for CATS and CAT", str(hits))
-	check(Letters.length_bonus(2) < Letters.length_bonus(3) and Letters.length_bonus(6) < 2.0, "longer words hit harder, but not by length times")
+	var bonus := []
+	for n in range(2, 10):
+		bonus.append(snappedf(Letters.length_bonus(n), 0.01))
+	check(str(bonus) == "[0.75, 1.0, 1.2, 1.5, 1.9, 2.4, 3.0, 3.7]", "the length bonus grows faster the longer the word", str(bonus))
+	check(Letters.entries().size() > 10000 and not Letters.entries().any(func(e): return e[0] == "FUGIO"), "rivals spell from common words", str(Letters.entries().size()))
+	var groups := _board("CAT../...../..I../..S..").clumps()
+	check(groups.size() == 2 and groups[0].size() == 3 and groups[1].size() == 2, "letters that touch are one clump", str(groups))
 	# Hexes: three lines, read either way; a palindrome is one word.
 	var hx := Board.new(5, 5, true)
 	var at := Vector2i(1, 0)

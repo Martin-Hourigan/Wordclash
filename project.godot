@@ -6,7 +6,7 @@ config_version=5
 
 config/name="Wordclash"
 config/description="Two letter boards fight; words hit harder than loose letters. Working title."
-config/version="0.15"
+config/version="0.16"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.png"
 

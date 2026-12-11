@@ -21,6 +21,7 @@ var timers: Array = [{}, {}]  # striker key -> seconds to its next strike
 var frozen: Array = [{}, {}]  # striker key -> seconds it stays frozen
 var shots: Array = []  # {side, from: Vector2i, t}
 var fired: Array = [{}, {}]  # cell -> time since it struck
+var struck: Array = [{}, {}]  # striker key -> time since it struck
 var core_hurt := [99.0, 99.0]
 var t := 0.0
 var winner := -1
@@ -87,6 +88,8 @@ func step(dt: float) -> void:
 	for s in 2:
 		for p in fired[s]:
 			fired[s][p] += dt
+		for key in struck[s]:
+			struck[s][key] += dt
 		core_hurt[s] += dt
 	for sh in shots.duplicate():
 		sh["t"] += dt
@@ -117,6 +120,7 @@ func _strike(s: int, k: Dictionary) -> void:
 	var e := 1 - s
 	for p in k["cells"]:
 		fired[s][p] = 0.0
+	struck[s][k["key"]] = 0.0
 	shots.append({"side": s, "from": k["cells"][k["cells"].size() / 2], "t": 0.0})
 	var dmg: float = k["dmg"]
 	var blocked := minf(shield[e], dmg)
