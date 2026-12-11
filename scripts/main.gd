@@ -1327,12 +1327,17 @@ func _side_list(side: int, r: Rect2) -> void:
 	var rows := []
 	var total := {"dmg": 0.0, "guard": 0.0, "heal": 0.0, "freeze": 0.0}
 	for e in fight.strikers[side]:
-		rows.append([e.get("text", b.cells[e["cells"][0]]), e, e.has("text")])
+		# Groups: words spelled into a tile, then words the tiles make on the
+		# board, then letters in no word.
+		var group := 2
+		if e.has("text"):
+			group = 0 if str(e["key"]).begins_with("tile") else 1
+		rows.append([e.get("text", b.cells[e["cells"][0]]), e, e.has("text"), group])
 		for k in total:
 			total[k] += e[k]
 	rows.sort_custom(func(x, y):
-		if x[2] != y[2]:
-			return x[2]
+		if x[3] != y[3]:
+			return x[3] < y[3]
 		if x[0].length() != y[0].length():
 			return x[0].length() > y[0].length()
 		return x[1]["dmg"] > y[1]["dmg"])
@@ -1349,9 +1354,19 @@ func _side_list(side: int, r: Rect2) -> void:
 	draw_line(Vector2(x, y), Vector2(r.end.x - 4, y), CELL, 1.0)
 	var top := y + 3
 	var step := 15.0
-	list_scroll[side] = clampf(list_scroll[side], 0.0, maxf(0.0, rows.size() * step + 4.0 - (r.end.y - top)))
-	y = top - list_scroll[side]
+	var gap := 8.0  # between the groups, with a line
+	var groups := {}
 	for row in rows:
+		groups[row[3]] = true
+	list_scroll[side] = clampf(list_scroll[side], 0.0, maxf(0.0, rows.size() * step + (groups.size() - 1) * gap + 4.0 - (r.end.y - top)))
+	y = top - list_scroll[side]
+	var last := -1
+	for row in rows:
+		if last >= 0 and row[3] != last:
+			if y + gap * 0.5 >= top and y + gap * 0.5 <= r.end.y:
+				draw_line(Vector2(x, y + gap * 0.5 - 1), Vector2(r.end.x - 4, y + gap * 0.5 - 1), CELL, 1.0)
+			y += gap
+		last = row[3]
 		if y + step > r.end.y:
 			break
 		if y >= top:

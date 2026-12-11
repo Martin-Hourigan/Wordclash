@@ -119,3 +119,4 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: at least 10 letters a turn. Done as: the CONDENSED rack tops up to 10 (CONDENSED_RACK), rivals too. CLASSIC unchanged (rack holds 7, shop 6) (ask).
 - Martin (later, not built): base things on word length and which letters; letters will get their own things soon.
 - Martin: keep it called SHIELD. The fight list says SHIELD (was DEFENCE).
+- Martin: separate the words that make a tile from the words made from tiles. Done as: each side's list in three groups split by thin lines: words spelled into tiles, then words the tiles make on the board, then letters in no word (my default: no headings).
