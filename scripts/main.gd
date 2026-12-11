@@ -75,10 +75,12 @@ var orbits: Array = [[[], 0.0], [[], 0.0]]  # each side's clumps in a fight, as 
 var cell_at: Array = [{}, {}]  # where each side's letters were last drawn in a fight
 var list_open := true  # the fight's word list is out
 var list_t := 1.0  # it sliding out, 0-1
-var list_scroll := 0.0
+var list_scroll := [0.0, 0.0]  # each side's part of the list
 var list_rect := Rect2()
-const ORBIT_TILE := 22.0  # tile size in a fight, at most
-const ORBIT_GAP := 0.4  # tile widths between clumps
+var list_parts: Array[Rect2] = [Rect2(), Rect2()]
+const ORBIT_TILE := 34.0  # tile size in a fight, at most
+const ORBIT_MIN := 15.0  # and at least: if it won't fit, the orbits close in instead
+const ORBIT_GAP := 0.3  # tile widths between clumps
 const SHIP_TURN := 40.0  # seconds for the biggest clump to turn once
 const SPIN := 20.0  # the same, for the other clumps
 const PAIR_TURN := 8.0  # two of a size circling each other
@@ -207,7 +209,7 @@ func _start_fight() -> void:
 	orbits = [_orbits(fight.boards[0]), _orbits(fight.boards[1])]
 	show_words = false
 	list_open = true
-	list_scroll = 0.0
+	list_scroll = [0.0, 0.0]
 	run.start_round()
 	mode = "fight"
 
@@ -250,7 +252,7 @@ func _unhandled_input(e: InputEvent) -> void:
 					list_open = true
 					drag = {}
 				elif drag["list"]:
-					list_scroll = drag["scroll"] - dy
+					list_scroll[drag["side"]] = drag["scroll"] - dy
 				return
 			if drag.get("spin", false) and drag["moving"]:
 				var mid := board_box.get_center()
@@ -292,7 +294,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	# The fight's word list: swiped away, back from the left edge, or scrolled.
 	if mode == "fight" and fight.winner < 0:
 		if list_t > 0.5 and list_rect.has_point(p):
-			drag = {"list": true, "from": p, "at": p, "moving": false, "scroll": list_scroll}
+			var side := 0 if list_parts[0].has_point(p) else 1
+			drag = {"list": true, "from": p, "at": p, "moving": false, "side": side, "scroll": list_scroll[side]}
 			return
 		if list_t <= 0.0 and p.x < 28.0:
 			drag = {"list": false, "from": p, "at": p, "moving": false}
@@ -1113,7 +1116,7 @@ func _health(s: int, r: Rect2, from_right: bool) -> void:
 func _fight(S: Vector2) -> void:
 	# The word list slides in from the left, and the two sides move over for it.
 	var k := 1.0 - pow(1.0 - list_t, 3.0)
-	var lw := 150.0 if S.x > S.y else 116.0
+	var lw := 180.0 if S.x > S.y else 116.0
 	var off := lw * k
 	var halves: Array[Rect2] = []
 	var bars: Array[Rect2] = []
@@ -1133,18 +1136,25 @@ func _fight(S: Vector2) -> void:
 		# Portrait: theirs on top, yours underneath, a line between.
 		var mid := S.y * 0.5
 		halves = [Rect2(off + 8, mid + 8, S.x - off - 16, S.y - 48 - mid - 8), Rect2(off + 8, 68, S.x - off - 16, mid - 76)]
-		draw_line(Vector2(off + 6, mid), Vector2(S.x - 6, mid), CELL, 2.0)
+		draw_line(Vector2(off, mid), Vector2(S.x - 6, mid), CELL, 2.0)
 		bars = [Rect2(off + 20, S.y - 34, S.x - off - 40, 12), Rect2(off + 20, 50, S.x - off - 40, 12)]
 		_health(0, bars[0], false)
 		_health(1, bars[1], false)
 		_text("YOU", Vector2(off + 20, S.y - 40), 12)
 		_text(run.rivals[run.foe].name, Vector2(off + 20, 45), 12, THEIRS)
-	# Each side's tiles as big as fit its half (up to ORBIT_TILE).
+	# Each side's tiles as big as fit its half (ORBIT_MIN to ORBIT_TILE); past
+	# that the orbits close in, so outer clumps can pass over each other.
 	for s in 2:
+		var room := minf(halves[s].size.x, halves[s].size.y) * 0.5 - 2.0
+		var edge: float = orbits[s][1]
+		var outer: float = orbits[s][2]
 		var c := ORBIT_TILE
-		if orbits[s][1] > 0.0:
-			c = minf(c, (minf(halves[s].size.x, halves[s].size.y) * 0.5 - 2.0) / orbits[s][1])
-		_orbit(s, halves[s].get_center(), c)
+		var squeeze := 1.0
+		if edge > 0.0:
+			c = clampf(room / edge, ORBIT_MIN, ORBIT_TILE)
+			if edge * c > room and edge > outer:
+				squeeze = maxf(0.0, (room - outer * c) / ((edge - outer) * c))
+		_orbit(s, halves[s].get_center(), c, squeeze)
 	# Strikes in flight: a small square from the word to the other board's health.
 	for sh in fight.shots:
 		var from: Vector2 = cell_at[sh["side"]].get(sh["from"], halves[sh["side"]].get_center())
@@ -1152,7 +1162,7 @@ func _fight(S: Vector2) -> void:
 		var t: float = clampf(sh["t"] / 0.3, 0.0, 1.0)
 		var p := from.lerp(to, t)
 		draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), PICK if sh["side"] == 0 else THEIRS)
-	_fight_list(S, Rect2(off - lw, 30, lw, S.y - 30))
+	_fight_list(S, Rect2(off - lw, 30, lw, S.y - 30), S.x > S.y)
 	_text("ROUND %d" % run.round_no, Vector2(10, 18), 15)
 	_button(Rect2(S.x - 56, 4, 48, 24), "x%d" % speed, "speed")
 	if fight.winner >= 0:
@@ -1229,11 +1239,12 @@ func _orbits(b: Board) -> Array:
 		for j in rings[ri].size():
 			rings[ri][j]["period"] = lerpf(ORBIT_SLOW, ORBIT_FAST, ri / maxf(1.0, rings.size() - 1.0))
 			rings[ri][j]["phase"] = ri * 2.4 + j * TAU / rings[ri].size()
-	return [units, edge]
+	var outer: float = units[0]["rad"] if rings.is_empty() else rings[-1][0]["rad"]
+	return [units, edge, outer]
 
 
 ## A side's clumps, moving round the middle ctr, tiles c across.
-func _orbit(s: int, ctr: Vector2, c: float) -> void:
+func _orbit(s: int, ctr: Vector2, c: float, squeeze := 1.0) -> void:
 	var b: Board = fight.boards[s]
 	var ws := b.words()
 	var cols := _colours(b)
@@ -1241,7 +1252,7 @@ func _orbit(s: int, ctr: Vector2, c: float) -> void:
 	var units: Array = orbits[s][0]
 	for n in units.size():
 		var u: Dictionary = units[n]
-		var at: Vector2 = ctr + Vector2.from_angle(u["phase"] + TAU * clock / u["period"]) * u["orbit"] * c
+		var at: Vector2 = ctr + Vector2.from_angle(u["phase"] + TAU * clock / u["period"]) * u["orbit"] * c * squeeze
 		var pair := Vector2.from_angle(u["phase"] + TAU * clock / PAIR_TURN)
 		for j in u["bodies"].size():
 			var turn := TAU * clock / SHIP_TURN
@@ -1277,10 +1288,13 @@ func _clump(s: int, b: Board, body: Dictionary, ctr: Vector2, c: float, angle: f
 	hex_tilt = 0.0
 
 
-## Every word in the fight, both sides, longest first, with what one strike
-## does; a word lights up as it strikes. Swipe it away to the left; while it's
-## away, a tab at the left edge (or a swipe from there) brings it back.
-func _fight_list(S: Vector2, r: Rect2) -> void:
+## Every word in the fight, each side's in its own part, split by the same
+## line as the fight (side by side in landscape, theirs over yours in
+## portrait). Each part: the side's totals at the top, then its words longest
+## first, each with what one strike does in a column to its left; a word
+## lights up as it strikes. Swipe it away to the left; while it's away, a tab
+## at the left edge (or a swipe from there) brings it back.
+func _fight_list(S: Vector2, r: Rect2, landscape: bool) -> void:
 	list_rect = r
 	if list_t <= 0.0:
 		var tab := Rect2(0, S.y * 0.5 - 28, 12, 56)
@@ -1289,35 +1303,58 @@ func _fight_list(S: Vector2, r: Rect2) -> void:
 		return
 	draw_rect(r, Color("#2b241d"))
 	draw_rect(Rect2(r.end.x - 2, r.position.y, 2, r.size.y), CELL)
-	var rows := []
-	for s in 2:
-		var b: Board = fight.boards[s]
-		for e in fight.strikers[s]:
-			var text: String = e.get("text", b.cells[e["cells"][0]])
-			rows.append([s, text, e, e.has("text")])
-	rows.sort_custom(func(x, y):
-		if x[3] != y[3]:
-			return x[3]
-		if x[1].length() != y[1].length():
-			return x[1].length() > y[1].length()
-		return x[2]["dmg"] > y[2]["dmg"])
-	var step := 16.0
-	list_scroll = clampf(list_scroll, 0.0, maxf(0.0, rows.size() * step + 8.0 - r.size.y))
-	var y := r.position.y + 4.0 - list_scroll
-	for row in rows:
-		if y > r.end.y:
-			break
-		if y + step > r.position.y:
-			var line := Rect2(r.position.x + 4, y, r.size.x - 10, step - 2)
-			if fight.struck[row[0]].get(row[2]["key"], 99.0) < 0.25:
-				draw_rect(line, Color(PICK, 0.35))
-			var col := PAPER if row[0] == 0 else THEIRS
-			if not row[3]:
-				col = col.darkened(0.35)
-			_text(row[1], Vector2(line.position.x + 2, line.position.y + 11), 11, col)
-			_text("%.1f" % row[2]["dmg"], Vector2(line.position.x, line.position.y + 11), 10, PAPER_DARK, HORIZONTAL_ALIGNMENT_RIGHT, line.size.x - 2)
-		y += step
+	if landscape:
+		var half := floorf((r.size.x - 4.0) * 0.5)
+		list_parts = [Rect2(r.position.x, r.position.y, half, r.size.y), Rect2(r.position.x + half + 2, r.position.y, half, r.size.y)]
+		draw_line(Vector2(r.position.x + half + 1, r.position.y), Vector2(r.position.x + half + 1, r.end.y), CELL, 2.0)
+	else:
+		var mid := S.y * 0.5
+		list_parts = [Rect2(r.position.x, mid + 1, r.size.x - 2, r.end.y - mid - 1), Rect2(r.position.x, r.position.y, r.size.x - 2, mid - 1 - r.position.y)]
+		draw_line(Vector2(r.position.x, mid), Vector2(r.end.x, mid), CELL, 2.0)
+	for side in 2:
+		_side_list(side, list_parts[side])
 	draw_rect(Rect2(r.position.x, 0, r.size.x - 2, r.position.y), BG)
+
+
+func _side_list(side: int, r: Rect2) -> void:
+	var b: Board = fight.boards[side]
+	var rows := []
+	var total := {"dmg": 0.0, "guard": 0.0, "heal": 0.0, "freeze": 0.0}
+	for e in fight.strikers[side]:
+		rows.append([e.get("text", b.cells[e["cells"][0]]), e, e.has("text")])
+		for k in total:
+			total[k] += e[k]
+	rows.sort_custom(func(x, y):
+		if x[2] != y[2]:
+			return x[2]
+		if x[0].length() != y[0].length():
+			return x[0].length() > y[0].length()
+		return x[1]["dmg"] > y[1]["dmg"])
+	var col := PAPER if side == 0 else THEIRS
+	var num := 28.0  # the numbers' column
+	var x := r.position.x + 4
+	var y := r.position.y + 4
+	# The totals, numbers in the same column as the words' below.
+	for t in [["dmg", "ATTACK"], ["guard", "DEFENCE"], ["heal", "HEAL"], ["freeze", "FREEZE"]]:
+		_text("%.1f" % total[t[0]], Vector2(x, y + 11), 11, col, HORIZONTAL_ALIGNMENT_RIGHT, num)
+		_text(t[1], Vector2(x + num + 4, y + 11), 10, PAPER_DARK)
+		y += 14
+	y += 3
+	draw_line(Vector2(x, y), Vector2(r.end.x - 4, y), CELL, 1.0)
+	var top := y + 3
+	var step := 15.0
+	list_scroll[side] = clampf(list_scroll[side], 0.0, maxf(0.0, rows.size() * step + 4.0 - (r.end.y - top)))
+	y = top - list_scroll[side]
+	for row in rows:
+		if y + step > r.end.y:
+			break
+		if y >= top:
+			var line := Rect2(r.position.x + 2, y, r.size.x - 4, step - 1)
+			if fight.struck[side].get(row[1]["key"], 99.0) < 0.25:
+				draw_rect(line, Color(PICK, 0.35))
+			_text("%.1f" % row[1]["dmg"], Vector2(x, y + 11), 10, PAPER_DARK, HORIZONTAL_ALIGNMENT_RIGHT, num)
+			_text(row[0], Vector2(x + num + 4, y + 11), 11, col if row[2] else col.darkened(0.35))
+		y += step
 
 
 func _over(S: Vector2) -> void:
