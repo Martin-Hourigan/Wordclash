@@ -190,10 +190,10 @@ func _initialize() -> void:
 		check(not lob.over() and lob.alive_rivals().size() == Run.RIVALS, "endless: everyone comes back")
 	print("lobby: %d rounds, place %d" % [rounds, lob.finish()])
 	check(Run.new(1).loss_cost() == 1, "a first-round loss costs one life")
-	# Condensed: a free rack of seven, a word puts its first letter down and
+	# Condensed: a free rack of ten, a word puts its first letter down and
 	# strikes as the whole word; one free reroll a round.
 	var cd := Run.new(3, false, true)
-	check(cd.rack.size() == Run.RACK and cd.board.cols == 7 and cd.shop.is_empty() and cd.gold == 0, "condensed: seven free letters, a 7x7 board, no gold", str(cd.rack))
+	check(cd.rack.size() == 10 and cd.board.cols == 7 and cd.shop.is_empty() and cd.gold == 0, "condensed: ten free letters, a 7x7 board, no gold", str(cd.rack))
 	check(not cd.grow(), "condensed: the board doesn't grow")
 	cd.rack.assign(["C", "A", "T", "S", "E", "E", "E"])
 	check(not cd.spell([2, 0, 1], Vector2i(1, 1)) and cd.board.cells.is_empty(), "condensed: TCA isn't a word, nothing goes down")

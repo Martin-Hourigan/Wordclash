@@ -96,6 +96,8 @@ var update_url := ""
 var update_page := ""
 var update_asked := false
 var update_note := 0.0
+var update_go := false  # tapped: fetch the newest release, then get it
+var update_have := ""  # the release already downloaded, if any
 
 
 func _ready() -> void:
@@ -194,6 +196,9 @@ func _apply_rotation() -> void:
 
 func _notification(what: int) -> void:
 	# The phone's back button: back to the menu, or out from the menu.
+	# Back in the game after a while away: look again for the newest version.
+	if what == NOTIFICATION_APPLICATION_RESUMED and OS.get_name() == "Android" and not update_state in ["checking", "downloading"]:
+		_check_update()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if mode == "menu":
 			get_tree().quit()
@@ -698,9 +703,9 @@ func _hex_points(c: Vector2, rad: float, bend: float) -> PackedVector2Array:
 	return pts
 
 
-## A letter tile, its tier in the corner. A bend: a band from one of its
-## sides to the other, in fill.
-func _tile(r: Rect2, l: String, fill := SPARE, corner := true) -> void:
+## A letter tile, with its price in the corner if asked (the classic shop). A
+## bend: a band from one of its sides to the other, in fill.
+func _tile(r: Rect2, l: String, fill := SPARE, corner := false) -> void:
 	if Board.is_bend(l):
 		_shape(r, BEND)
 		var c := r.get_center()
@@ -831,7 +836,7 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 		var t: Rect2 = tiles[p]
 		if lit.has(p):
 			_shape(t.grow(2.0 + sin(clock * 8.0)), PICK)
-		_tile(t, b.cells[p], cols[p], c >= 24.0)
+		_tile(t, b.cells[p], cols[p])
 		if side >= 0 and fight.is_frozen(side, p):
 			_shape(t, Color(FROST, 0.45))
 		if p == sel_cell:
@@ -944,7 +949,7 @@ func _camp(S: Vector2) -> void:
 	_button(Rect2(S.x - 70, 4, 62, 22), "MENU", "menu")
 	var b := run.board
 	var g := run.grow_cost()
-	var full := run.rack.size() >= Run.RACK
+	var full := run.rack.size() >= run.rack_size()
 	var selected := sel_rack >= 0 or sel_cell != NO_CELL
 	if S.x > S.y:
 		# Landscape: the board on the left, the shop on the right, the rack along the bottom.
@@ -964,7 +969,7 @@ func _camp(S: Vector2) -> void:
 		var ry := S.y - 46
 		_rack(Vector2(12, ry), 36.0, 40.0)
 		if selected:
-			_button(Rect2(Run.RACK * 40 + 24, ry, 76, 36), "DELETE", "delete", 0, true, THEIRS)
+			_button(Rect2(run.rack_size() * 40 + 24, ry, 76, 36), "DELETE", "delete", 0, true, THEIRS)
 		_button(Rect2(S.x - 110, ry - 4, 100, 44), "FIGHT", "fight", 0, true, PICK)
 		_words_panel(S, Rect2(S.x * 0.5, 0, S.x * 0.5, S.y), Vector2(1, 0))
 		return
@@ -992,7 +997,8 @@ func _camp(S: Vector2) -> void:
 		_grow_buttons(Rect2(8, gy, 228, 30))
 	if selected:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
-	_rack(Vector2(floorf((S.x - Run.RACK * 44) * 0.5) + 2, ry), 40.0, 44.0)
+	var rs := minf(44.0, floorf((S.x - 16.0) / run.rack_size()))
+	_rack(Vector2(floorf((S.x - run.rack_size() * rs) * 0.5) + 2, ry), rs - 4.0, rs)
 	_button(Rect2(8, fy, S.x - 16, 44), "FIGHT", "fight", 0, true, PICK)
 	_words_panel(S, Rect2(0, sy - 40, S.x, S.y - sy + 40), Vector2(0, 1))
 	if show_players:
@@ -1025,7 +1031,7 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 		if l == "" or _held_is("buy", i):
 			_round(r, CELL)
 			continue
-		_tile(r, l)
+		_tile(r, l, SPARE, true)
 		if run.gold < Letters.price(l) or full:
 			_round(r, Color(BG, 0.55))
 		buttons.append([r, "buy", i])
@@ -1047,9 +1053,9 @@ func _spelled() -> String:
 
 
 func _spell_row(o: Vector2, step: float, rr: Rect2) -> void:
-	step = minf(step, (rr.position.x - o.x) / Run.RACK)
+	step = minf(step, (rr.position.x - o.x) / run.rack_size())
 	var size := step - 4.0
-	var box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step + 4, size + 8))
+	var box := Rect2(o - Vector2(4, 4), Vector2(run.rack_size() * step + 4, size + 8))
 	spell_rect = box
 	_round(box, CELL)
 	if run.entered != "":
@@ -1077,13 +1083,13 @@ func _reroll_button(r: Rect2) -> void:
 
 
 func _rack(o: Vector2, size: float, step: float) -> void:
-	var r_box := Rect2(o - Vector2(4, 4), Vector2(Run.RACK * step - step + size + 8, size + 8))
+	var r_box := Rect2(o - Vector2(4, 4), Vector2(run.rack_size() * step - step + size + 8, size + 8))
 	rack_rect = r_box
 	_round(r_box, Color("#5e4a35"))
 	if _holding() and drag["action"] != "rack" and r_box.has_point(_held_centre(drag)):
 		_round(r_box, PICK, false, 2)
 	# A letter placed since the shop opened goes back with a tap on the rack.
-	if run.fresh.has(sel_cell) and run.rack.size() < Run.RACK:
+	if run.fresh.has(sel_cell) and run.rack.size() < run.rack_size():
 		_round(r_box, PICK, false, 2)
 		buttons.append([r_box, "take_back", 0])
 	for i in run.rack.size():
@@ -1282,7 +1288,7 @@ func _clump(s: int, b: Board, body: Dictionary, ctr: Vector2, c: float, angle: f
 			if Board.is_bend(b.cells[way[q + 1]]):
 				cols[way[q + 1]] = palette[i % palette.size()]
 	for p in tiles:
-		_tile(tiles[p], b.cells[p], cols[p], c >= 24.0)
+		_tile(tiles[p], b.cells[p], cols[p])
 		if fight.is_frozen(s, p):
 			_shape(tiles[p], Color(FROST, 0.45))
 	hex_tilt = 0.0
@@ -1390,6 +1396,7 @@ func _on_release(result_code: int, code: int, _headers: PackedStringArray, body:
 		rel = Update.read_release(body.get_string_from_utf8())
 	if rel.is_empty():
 		update_state = "failed"
+		update_go = false
 		return
 	update_tag = rel.tag
 	update_url = rel.url
@@ -1398,6 +1405,16 @@ func _on_release(result_code: int, code: int, _headers: PackedStringArray, body:
 	if update_state == "latest" and update_asked:
 		update_note = 2.0
 	update_asked = false
+	# Tapped: whatever is newest now, not what was newest when the game opened.
+	if update_go and update_state == "new":
+		if OS.get_name() != "Android":
+			OS.shell_open(update_page)
+		elif update_have == update_tag and FileAccess.file_exists(Update.APK):
+			update_state = "ready"
+			Update.install()
+		else:
+			_download_update()
+	update_go = false
 
 
 func _download_update() -> void:
@@ -1417,6 +1434,7 @@ func _on_downloaded(result_code: int, code: int, _headers: PackedStringArray, _b
 		update_state = "download_failed"
 		return
 	update_state = "ready"
+	update_have = update_tag
 	Update.install()
 
 
@@ -1442,13 +1460,9 @@ func update_label() -> String:
 
 func update_tap() -> void:
 	match update_state:
-		"new", "download_failed":
-			if OS.get_name() == "Android":
-				_download_update()
-			else:
-				OS.shell_open(update_page)
-		"ready":
-			Update.install()
+		"new", "download_failed", "ready":
+			update_go = true
+			_check_update()
 		"checking", "downloading":
 			pass
 		_:

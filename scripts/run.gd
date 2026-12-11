@@ -15,6 +15,7 @@ const LIVES := 15
 const RIVALS := 7
 const MOST_LOST := 5  # a loss costs the round number in lives, up to this
 const RACK := 7
+const CONDENSED_RACK := 10  # condensed: the free rack tops back up to this
 const SHOP_SIZE := 6
 const REROLL := 1
 const WIN_GOLD := 8
@@ -74,10 +75,15 @@ func _init(seed_value := -1, hex := false, is_condensed := false) -> void:
 	_next_foe()
 
 
+## How many letters the rack holds.
+func rack_size() -> int:
+	return CONDENSED_RACK if condensed else RACK
+
+
 func restock() -> void:
 	shop.clear()
 	if condensed:
-		while rack.size() < RACK:
+		while rack.size() < CONDENSED_RACK:
 			rack.append(Letters.draw(rng))
 		free_reroll = true
 		return
@@ -202,7 +208,7 @@ func take_back(p: Vector2i) -> bool:
 		for l in board.source[p]:
 			rack.append(l)
 		board.source.erase(p)
-	elif rack.size() >= RACK:
+	elif rack.size() >= rack_size():
 		return false
 	else:
 		rack.append(board.cells[p])

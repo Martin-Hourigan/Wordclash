@@ -72,7 +72,7 @@ func result(won: bool) -> void:
 ## Condensed: fills the rack, spells its best words (one free reroll if it has
 ## none), each first letter where the board hits hardest.
 func _spell_turn() -> void:
-	while rack.size() < Run.RACK:
+	while rack.size() < Run.CONDENSED_RACK:
 		rack.append(Letters.draw(rng))
 	var free := true
 	for i in MOST_WORDS:
