@@ -118,3 +118,4 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin: take the numbers off the letters. Done everywhere except the CLASSIC shop, where the corner number is the price (my default; ask).
 - Martin: at least 10 letters a turn. Done as: the CONDENSED rack tops up to 10 (CONDENSED_RACK), rivals too. CLASSIC unchanged (rack holds 7, shop 6) (ask).
 - Martin (later, not built): base things on word length and which letters; letters will get their own things soon.
+- Martin: keep it called SHIELD. The fight list says SHIELD (was DEFENCE).

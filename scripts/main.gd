@@ -1341,7 +1341,7 @@ func _side_list(side: int, r: Rect2) -> void:
 	var x := r.position.x + 4
 	var y := r.position.y + 4
 	# The totals, numbers in the same column as the words' below.
-	for t in [["dmg", "ATTACK"], ["guard", "DEFENCE"], ["heal", "HEAL"], ["freeze", "FREEZE"]]:
+	for t in [["dmg", "ATTACK"], ["guard", "SHIELD"], ["heal", "HEAL"], ["freeze", "FREEZE"]]:
 		_text("%.1f" % total[t[0]], Vector2(x, y + 11), 11, col, HORIZONTAL_ALIGNMENT_RIGHT, num)
 		_text(t[1], Vector2(x + num + 4, y + 11), 10, PAPER_DARK)
 		y += 14
