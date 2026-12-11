@@ -120,3 +120,5 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - Martin (later, not built): base things on word length and which letters; letters will get their own things soon.
 - Martin: keep it called SHIELD. The fight list says SHIELD (was DEFENCE).
 - Martin: separate the words that make a tile from the words made from tiles. Done as: each side's list in three groups split by thin lines: words spelled into tiles, then words the tiles make on the board, then letters in no word (my default: no headings).
+- Martin: FIGHT near the top, he hits it by accident at the bottom. Done as: portrait, next to PLAYERS under MENU (the rack etc. move down into the freed space); landscape, left of MENU.
+- Martin: give the bots 1 less letter, they're too good at spelling. Done as: CONDENSED rivals' rack tops up to 9 (RIVAL_RACK), yours 10.

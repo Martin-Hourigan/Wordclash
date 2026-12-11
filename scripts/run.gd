@@ -16,6 +16,7 @@ const RIVALS := 7
 const MOST_LOST := 5  # a loss costs the round number in lives, up to this
 const RACK := 7
 const CONDENSED_RACK := 10  # condensed: the free rack tops back up to this
+const RIVAL_RACK := 9  # condensed: the rivals' rack, a letter short of yours
 const SHOP_SIZE := 6
 const REROLL := 1
 const WIN_GOLD := 8

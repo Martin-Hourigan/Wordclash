@@ -947,6 +947,9 @@ func _camp(S: Vector2) -> void:
 	_text("GOLD %d" % run.gold, Vector2(100, 18), 15, PICK)
 	_text("LIVES %d" % run.lives, Vector2(180, 18), 15)
 	_button(Rect2(S.x - 70, 4, 62, 22), "MENU", "menu")
+	# FIGHT up top, away from the rack, so it isn't hit by accident.
+	if S.x > S.y:
+		_button(Rect2(S.x - 182, 4, 104, 22), "FIGHT", "fight", 0, true, PICK)
 	var b := run.board
 	var g := run.grow_cost()
 	var full := run.rack.size() >= run.rack_size()
@@ -970,16 +973,15 @@ func _camp(S: Vector2) -> void:
 		_rack(Vector2(12, ry), 36.0, 40.0)
 		if selected:
 			_button(Rect2(run.rack_size() * 40 + 24, ry, 76, 36), "DELETE", "delete", 0, true, THEIRS)
-		_button(Rect2(S.x - 110, ry - 4, 100, 44), "FIGHT", "fight", 0, true, PICK)
 		_words_panel(S, Rect2(S.x * 0.5, 0, S.x * 0.5, S.y), Vector2(1, 0))
 		return
-	# Portrait: the board on top, then the shop, the rack, and FIGHT at the bottom.
-	var fy := S.y - 54
-	var ry := fy - 54
+	# Portrait: FIGHT up top, the board, then the shop and the rack at the bottom.
+	var ry := S.y - 54
 	var gy := ry - 40
 	var sy := gy - 52
 	_text("NEXT: " + run.rivals[run.foe].name, Vector2(10, 46), 13, THEIRS)
-	_button(Rect2(S.x - 92, 30, 84, 24), "PLAYERS", "players")
+	_button(Rect2(S.x - 184, 30, 84, 26), "PLAYERS", "players")
+	_button(Rect2(S.x - 92, 30, 84, 26), "FIGHT", "fight", 0, true, PICK)
 	var top := 62.0
 	var bottom := sy - 44.0
 	var c := _fit(b, S.x - 20.0, bottom - top, 48.0, _my_turn())
@@ -999,7 +1001,6 @@ func _camp(S: Vector2) -> void:
 		_button(Rect2(S.x - 112, gy, 104, 30), "DELETE", "delete", 0, true, THEIRS)
 	var rs := minf(44.0, floorf((S.x - 16.0) / run.rack_size()))
 	_rack(Vector2(floorf((S.x - run.rack_size() * rs) * 0.5) + 2, ry), rs - 4.0, rs)
-	_button(Rect2(8, fy, S.x - 16, 44), "FIGHT", "fight", 0, true, PICK)
 	_words_panel(S, Rect2(0, sy - 40, S.x, S.y - sy + 40), Vector2(0, 1))
 	if show_players:
 		draw_rect(Rect2(Vector2.ZERO, S), Color(INK, 0.85))
