@@ -1,6 +1,6 @@
 class_name Letters
 extends RefCounted
-## Letters: price, power, what their shape does, and the word list.
+## Letters: price, power, what each one does, and the word list.
 ## Capitals only. Every number here is a placeholder.
 
 ## Rarity: price in gold, and how hard the letter hits.
@@ -16,25 +16,34 @@ const BAG := {
 	"K": 1, "L": 4, "M": 2, "N": 6, "O": 8, "P": 2, "Q": 1, "R": 6, "S": 5, "T": 6,
 	"U": 4, "V": 2, "W": 2, "X": 1, "Y": 2, "Z": 1,
 }
-## By the shape of the capital letter, for the rarer letters; the common ones
-## are plain (damage only).
-## sharp (pointed): hits twice as hard.
-## long (straight strokes): freezes one of the other side's words for a moment.
-## round: shields your board.
-## loop (a loop on a stem): heals your board.
-## Q: its word strikes twice as often.
-const SHAPE := {
+## What each letter does, by the shape of the capital. Every letter hits for
+## its tier; the rest comes on top, and rarer letters do more of it.
+## plain: vowels, damage only.
+## poison (a snake, a hook): damage over time that defence and shield don't stop.
+## pierce (points): its share of the word's damage ignores defence.
+## double (crossing or branching strokes): hits twice as hard.
+## freeze (straight strokes): holds up one of the other side's words.
+## shield (round): shields your board.
+## heal (a loop on a stem): heals your board.
+## quick (Q): its word strikes twice as often.
+const KIND := {
 	"A": "plain", "E": "plain", "I": "plain", "O": "plain", "U": "plain",
-	"L": "plain", "N": "plain", "R": "plain", "S": "plain", "T": "plain",
-	"K": "sharp", "M": "sharp", "V": "sharp", "W": "sharp", "X": "sharp", "Y": "sharp", "Z": "sharp",
-	"F": "long", "H": "long", "J": "long",
-	"C": "round", "G": "round",
-	"B": "loop", "D": "loop", "P": "loop",
-	"Q": "q",
+	"S": "poison", "J": "poison",
+	"M": "pierce", "N": "pierce", "V": "pierce", "W": "pierce",
+	"K": "double", "X": "double", "Y": "double", "Z": "double",
+	"F": "freeze", "H": "freeze", "L": "freeze", "T": "freeze",
+	"C": "shield", "D": "shield", "G": "shield",
+	"B": "heal", "P": "heal", "R": "heal",
+	"Q": "quick",
 }
-const FREEZE := 0.75  # seconds a long letter holds up an enemy word, each strike
-const GUARD := 2.0  # shield a round letter adds, each strike
-const HEAL := 1.5  # health a loop letter gives back, each strike
+## How much of its effect a letter gives each strike, times its tier.
+const EFFECT := {
+	"poison": 1.0,  # damage, spread over Fight.POISON_TIME
+	"freeze": 0.25,  # seconds
+	"shield": 0.75,
+	"heal": 0.5,
+}
+const SAME := 0.25  # each more letter of a kind in a word: this much more from all of them
 const LOOSE := 0.5  # a letter in no word hits this times its tier, plain
 const MIN_LEN := 2
 const BEND_PRICE := 2  # a bend tile (hexes only)
@@ -54,13 +63,28 @@ static func length_bonus(n: int) -> float:
 	return 1.0 + 0.2 * m + 0.05 * m * (m - 1)
 
 
+## The effect a word has most of: its letters' tiers added up by kind, the
+## first letter's times the length bonus. Plain only if it's all vowels.
+static func main_kind(w: String) -> String:
+	var sum := {}
+	var best := "plain"
+	for i in w.length():
+		var kind: String = KIND[w[i]]
+		if kind == "plain":
+			continue
+		sum[kind] = sum.get(kind, 0.0) + TIER[w[i]] * (maxf(1.0, length_bonus(w.length())) if i == 0 else 1.0)
+		if best == "plain" or sum[kind] > sum[best]:
+			best = kind
+	return best
+
+
 static func price(l: String) -> int:
 	return BEND_PRICE if l.length() == 2 else TIER[l]
 
 
 static func hit(l: String) -> float:
 	var h: float = TIER[l]
-	return h * 2.0 if SHAPE[l] == "sharp" else h
+	return h * 2.0 if KIND[l] == "double" else h
 
 
 static func _load() -> void:
@@ -100,8 +124,7 @@ static func entries() -> Array:
 	if _entries.is_empty():
 		_load()
 		var f := FileAccess.open("res://data/common.txt", FileAccess.READ)
-		for w in f.get_as_text().split("
-", false):
+		for w in f.get_as_text().split("\n", false):
 			w = w.strip_edges()
 			if _words.has(w):
 				_entries.append([w, mask_of(w)])

@@ -6,7 +6,7 @@ extends Node2D
 ## when it's over). Every screen lays itself out for portrait or landscape.
 ## Dev flags (after --): --march (straight into a fight), --camp, --options,
 ## --board=CAT/A/T (rows, "." for empty; on hexes 0-5 and )!@#$% are bends), --rack=LETTERS --round=N --seed=N
-## --speed=N --theme=N --portrait --hex
+## --speed=N --portrait --hex
 
 const Update = preload("res://scripts/update.gd")
 
@@ -19,19 +19,16 @@ const INK := Color("#17130f")
 const PICK := Color("#e0a33c")
 const THEIRS := Color("#d0604c")
 const FROST := Color("#bfe0ea")
-const SHIELD := Color("#a9c08a")
-const DULL := Color("#6a645c")  # board letters in no word
+## A letter's tile, by what it does (Letters.KIND); the same colours name the
+## effects in the word lists.
+const KINDS := {
+	"plain": Color("#d3cbb8"), "poison": Color("#93bf62"), "pierce": Color("#e59a5c"),
+	"double": Color("#d9776c"), "freeze": Color("#93cfe0"), "shield": Color("#8c9fe0"),
+	"heal": Color("#eea6c4"), "quick": Color("#b78fdc"),
+}
+const NECK := Color("#a2957c")  # a bend's band on the board
 const BEND := Color("#4a4038")  # a bend tile, under its band
-const SPARE := Color("#c4c2bb")  # letters in the shop and on the rack
-## Word colours: each word on the board takes the next colour of the theme.
-const THEMES := [
-	["RAINBOW", ["#e8837a", "#f0a868", "#edd67a", "#9fd08a", "#7fc4d8", "#9fa8e8", "#c49be0"]],
-	["SUNSET", ["#f4d28c", "#f2b880", "#ee9a7a", "#e57f84", "#c97aa0", "#9d86b8"]],
-	["OCEAN", ["#c2e3f0", "#8fd3d0", "#74b9d6", "#a8e0c4", "#9cc6ee", "#6fa7c9"]],
-	["FOREST", ["#c9d48a", "#a8c686", "#86b58f", "#d6c48a", "#9cc0a8", "#bfa77c"]],
-	["CANDY", ["#f4a6c6", "#b8a6f0", "#a6e0f0", "#f6d6a0", "#a8ecc4", "#f0b0a0"]],
-	["EARTH", ["#e0c49a", "#d4a373", "#b8b07a", "#c99a8a", "#c0a080", "#a8a890"]],
-]
+const SPARE := Color("#c4c2bb")  # a bend in the shop or on the rack
 const ROTATIONS := ["AUTO", "PORTRAIT", "LANDSCAPE"]
 const SETTINGS := "user://settings.cfg"
 const HEX_ROW := 0.8660254  # hex rows sit this many hex-widths apart
@@ -49,9 +46,7 @@ var speed := 1
 var font: Font
 var seed_value := -1
 var buttons: Array = []  # [Rect2, action, arg], rebuilt every draw
-var theme_i := 0
 var rotate_mode := "AUTO"
-var palette: Array[Color] = []
 var box := StyleBoxFlat.new()
 var hex_mode := false  # this run's board is hexes
 var view_turn := 0  # your hex board, turned this many sixths round (any whole number)
@@ -111,8 +106,6 @@ func _ready() -> void:
 		flags[kv[0]] = kv[1] if kv.size() > 1 else ""
 	if flags.has("seed"):
 		seed_value = int(flags["seed"])
-	if flags.has("theme"):
-		_set_theme(int(flags["theme"]))
 	if flags.has("portrait"):
 		get_window().size = Vector2i(720, 1440)
 	run = Run.new(seed_value, flags.has("hex"), flags.has("condensed"))
@@ -120,6 +113,9 @@ func _ready() -> void:
 		# Everyone plays the rounds before that one.
 		for i in int(flags["round"]) - 1:
 			run.result(true)
+	if flags.has("auto"):
+		# Your board as a rival would have built it by now.
+		run.board = run.rivals[(run.foe + 1) % run.rivals.size()].board.copy()
 	if flags.has("march") and not flags.has("board"):
 		flags["board"] = "SWORD/O..../WAKE"
 	if flags.has("board"):
@@ -156,6 +152,8 @@ func _ready() -> void:
 			mode = "camp"
 	if flags.has("options"):
 		mode = "options"
+	if flags.has("words"):
+		show_words = true
 	if flags.has("march") or flags.has("fight"):
 		_start_fight()
 
@@ -163,7 +161,6 @@ func _ready() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
-	_set_theme(int(cfg.get_value("look", "theme", 0)))
 	rotate_mode = str(cfg.get_value("look", "rotation", "AUTO"))
 	orient_words = bool(cfg.get_value("look", "orient", true))
 	endless = bool(cfg.get_value("play", "endless", true))
@@ -174,18 +171,10 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("look", "theme", theme_i)
 	cfg.set_value("look", "rotation", rotate_mode)
 	cfg.set_value("look", "orient", orient_words)
 	cfg.set_value("play", "endless", endless)
 	cfg.save(SETTINGS)
-
-
-func _set_theme(i: int) -> void:
-	theme_i = clampi(i, 0, THEMES.size() - 1)
-	palette.clear()
-	for c in THEMES[theme_i][1]:
-		palette.append(Color(c))
 
 
 func _apply_rotation() -> void:
@@ -427,9 +416,6 @@ func _act(what: String, arg: Variant) -> void:
 			sel_word = arg
 			if orient_words:
 				_orient(arg)
-		"theme":
-			_set_theme(arg)
-			_save_settings()
 		"orient":
 			orient_words = arg
 			_save_settings()
@@ -603,23 +589,25 @@ func _words_panel(S: Vector2, r: Rect2, from: Vector2) -> void:
 	if list.is_empty():
 		_text("NO WORDS YET", Vector2(r.position.x + 12, y + 16), 13, PAPER_DARK)
 	for e in list:
-		if y + 28 > r.end.y:
+		var does := []  # [what it says, the kind it's coloured as]
+		for kind in ["pierce", "poison", "freeze", "shield", "heal"]:
+			if e[kind] > 0.0:
+				does.append(["%.1f %s" % [e[kind], kind.to_upper()], kind])
+		var high := 26.0 if does.is_empty() else 42.0
+		if y + high + 2 > r.end.y:
 			break
-		var row := Rect2(r.position.x + 8, y, r.size.x - 16, 26)
+		var row := Rect2(r.position.x + 8, y, r.size.x - 16, high)
 		_round(row, CELL)
 		if e["key"] == sel_word:
 			_round(row, PICK, false, 2)
 		_text(e["text"], Vector2(row.position.x + 8, row.position.y + 18), 13)
-		var what := "%d DMG / %.1fS" % [roundi(e["dmg"]), e["every"]]
-		if e["freeze"] > 0.0:
-			what += "  FREEZE %.1fS" % e["freeze"]
-		if e["guard"] > 0.0:
-			what += "  +%d SHIELD" % roundi(e["guard"])
-		if e["heal"] > 0.0:
-			what += "  +%.1f HEAL" % e["heal"]
-		_text(what, Vector2(row.position.x, row.position.y + 18), 11, PAPER_DARK, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 8)
+		_text("%.1f DMG / %.1fS" % [e["dmg"], e["every"]], Vector2(row.position.x, row.position.y + 18), 11, PAPER_DARK, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 8)
+		var fx := row.position.x + 8
+		for what in does:
+			_text(what[0], Vector2(fx, row.position.y + 34), 11, KINDS[what[1]])
+			fx += font.get_string_size(what[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10
 		buttons.append([row, "word", e["key"]])
-		y += 30.0
+		y += high + 4.0
 
 
 func _end_fight() -> void:
@@ -703,9 +691,11 @@ func _hex_points(c: Vector2, rad: float, bend: float) -> PackedVector2Array:
 	return pts
 
 
-## A letter tile, with its price in the corner if asked (the classic shop). A
+## A letter tile, in the colour of what it does unless told otherwise, with its price in the corner if asked (the classic shop). A
 ## bend: a band from one of its sides to the other, in fill.
-func _tile(r: Rect2, l: String, fill := SPARE, corner := false) -> void:
+func _tile(r: Rect2, l: String, fill := Color.TRANSPARENT, corner := false) -> void:
+	if fill == Color.TRANSPARENT:
+		fill = SPARE if Board.is_bend(l) else KINDS[Letters.KIND[l]]
 	if Board.is_bend(l):
 		_shape(r, BEND)
 		var c := r.get_center()
@@ -728,13 +718,14 @@ func _tile(r: Rect2, l: String, fill := SPARE, corner := false) -> void:
 		_text("%d" % Letters.TIER[l], at, cs, INK, HORIZONTAL_ALIGNMENT_RIGHT, cs)
 
 
-## Each board letter's colour: its word's (the longest, if it's in two), or
-## dull if it's in no word.
+## Each board letter's colour: what it does, darker if it's in no word (a
+## letter spelled from a word always strikes as that word).
 func _colours(b: Board) -> Dictionary:
 	var best := Board.longest(b.words())
 	var out := {}
 	for p in b.cells:
-		out[p] = palette[best[p] % palette.size()] if best.has(p) else DULL
+		var col: Color = NECK if Board.is_bend(b.cells[p]) else KINDS[Letters.KIND[b.cells[p]]]
+		out[p] = col if best.has(p) or b.source.has(p) else col.darkened(0.45)
 	return out
 
 
@@ -822,10 +813,11 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 	var ws := b.words()
 	for i in ws.size():
 		var way: Array = ws[i]["path"]
+		var col: Color = KINDS[Letters.main_kind(ws[i]["text"])]
 		for k in way.size() - 1:
-			_join(tiles[way[k]], tiles[way[k + 1]], palette[i % palette.size()], true)
+			_join(tiles[way[k]], tiles[way[k + 1]], col, true)
 			if Board.is_bend(b.cells[way[k + 1]]):
-				cols[way[k + 1]] = palette[i % palette.size()]
+				cols[way[k + 1]] = col
 	var lit := {}  # the word picked in the word list
 	if action == "cell" and show_words:
 		for w in ws:
@@ -884,7 +876,7 @@ func _menu(S: Vector2) -> void:
 	var x0 := (S.x - c * title.length()) * 0.5
 	var y0 := floorf(S.y * 0.3 - c)
 	for i in title.length():
-		_tile(Rect2(x0 + i * c + 1, y0, c - 2, c - 2), title[i], palette[i % palette.size()], false)
+		_tile(Rect2(x0 + i * c + 1, y0, c - 2, c - 2), title[i])
 	var w := 200.0
 	var x := (S.x - w) * 0.5
 	var y := y0 + c + 30.0
@@ -907,26 +899,8 @@ func _shape_menu(S: Vector2) -> void:
 
 
 func _options(S: Vector2) -> void:
-	var wide := S.x > S.y
 	var x := 16.0
 	var y := 34.0
-	_text("WORD COLOURS", Vector2(x, y), 15)
-	y += 10.0
-	for i in THEMES.size():
-		var r := Rect2(x, y + i * 40, 300, 34)
-		_round(r, CELL)
-		if i == theme_i:
-			_round(r, PICK, false, 2)
-		_text(THEMES[i][0], Vector2(r.position.x + 10, r.position.y + 22), 13)
-		var cols: Array = THEMES[i][1]
-		for k in cols.size():
-			_round(Rect2(r.position.x + 110 + k * 26, r.position.y + 5, 24, 24), Color(cols[k]))
-		buttons.append([r, "theme", i])
-	if wide:
-		x = 340.0
-		y = 34.0
-	else:
-		y += THEMES.size() * 40 + 30
 	_text("ROTATION", Vector2(x, y), 15)
 	for i in ROTATIONS.size():
 		var r := Rect2(x + i * 98, y + 10, 92, 32)
@@ -1032,7 +1006,7 @@ func _shop(o: Vector2, size: float, step: float, rr: Rect2, full: bool) -> void:
 		if l == "" or _held_is("buy", i):
 			_round(r, CELL)
 			continue
-		_tile(r, l, SPARE, true)
+		_tile(r, l, Color.TRANSPARENT, true)
 		if run.gold < Letters.price(l) or full:
 			_round(r, Color(BG, 0.55))
 		buttons.append([r, "buy", i])
@@ -1063,7 +1037,7 @@ func _spell_row(o: Vector2, step: float, rr: Rect2) -> void:
 		_round(box, PICK, false, 2)
 		var r := Rect2(o, Vector2(size, size))
 		if not _held_is("entered", 0):
-			_tile(r, run.entered[0], palette[0])
+			_tile(r, run.entered[0])
 		_text(run.entered, Vector2(o.x + step + 4, o.y + size * 0.5 + 6), 16)
 		buttons.append([r, "entered", 0])
 	else:
@@ -1115,9 +1089,13 @@ func _health(s: int, r: Rect2, from_right: bool) -> void:
 	if fight.core_hurt[s] < 0.12:
 		col = PICK
 	draw_rect(Rect2(r.position.x + (r.size.x * (1.0 - f) if from_right else 0.0), r.position.y, r.size.x * f, r.size.y), col)
+	# The end of it that poison is about to take.
+	var v := minf(f, fight.poison_left(s) / Fight.CORE)
+	if v > 0.0:
+		draw_rect(Rect2(r.position.x + r.size.x * ((1.0 - f) if from_right else (f - v)), r.position.y, r.size.x * v, r.size.y), KINDS["poison"])
 	var g: float = fight.shield[s] / Fight.SHIELD_MAX
 	if g > 0.0:
-		draw_rect(Rect2(r.position.x + (r.size.x * (1.0 - g) if from_right else 0.0), r.end.y + 2, r.size.x * g, 4), SHIELD)
+		draw_rect(Rect2(r.position.x + (r.size.x * (1.0 - g) if from_right else 0.0), r.end.y + 2, r.size.x * g, 4), KINDS["shield"])
 
 
 func _fight(S: Vector2) -> void:
@@ -1284,10 +1262,11 @@ func _clump(s: int, b: Board, body: Dictionary, ctr: Vector2, c: float, angle: f
 		var way: Array = ws[i]["path"]
 		if not tiles.has(way[0]):
 			continue
+		var col: Color = KINDS[Letters.main_kind(ws[i]["text"])]
 		for q in way.size() - 1:
-			_join(tiles[way[q]], tiles[way[q + 1]], palette[i % palette.size()], true)
+			_join(tiles[way[q]], tiles[way[q + 1]], col, true)
 			if Board.is_bend(b.cells[way[q + 1]]):
-				cols[way[q + 1]] = palette[i % palette.size()]
+				cols[way[q + 1]] = col
 	for p in tiles:
 		_tile(tiles[p], b.cells[p], cols[p])
 		if fight.is_frozen(s, p):
@@ -1326,7 +1305,7 @@ func _fight_list(S: Vector2, r: Rect2, landscape: bool) -> void:
 func _side_list(side: int, r: Rect2) -> void:
 	var b: Board = fight.boards[side]
 	var rows := []
-	var total := {"dmg": 0.0, "guard": 0.0, "heal": 0.0, "freeze": 0.0}
+	var total := {"dmg": 0.0, "pierce": 0.0, "poison": 0.0, "freeze": 0.0, "shield": 0.0, "heal": 0.0}
 	for e in fight.strikers[side]:
 		# Groups: words spelled into a tile, then words the tiles make on the
 		# board, then letters in no word.
@@ -1347,9 +1326,10 @@ func _side_list(side: int, r: Rect2) -> void:
 	var x := r.position.x + 4
 	var y := r.position.y + 4
 	# The totals, numbers in the same column as the words' below.
-	for t in [["dmg", "ATTACK"], ["guard", "SHIELD"], ["heal", "HEAL"], ["freeze", "FREEZE"]]:
-		_text("%.1f" % total[t[0]], Vector2(x, y + 11), 11, col, HORIZONTAL_ALIGNMENT_RIGHT, num)
-		_text(t[1], Vector2(x + num + 4, y + 11), 10, PAPER_DARK)
+	total["defence"] = fight.defence[side]
+	for t in ["dmg", "pierce", "poison", "freeze", "defence", "shield", "heal"]:
+		_text(("%d" % roundi(total[t])) if t == "defence" or total[t] >= 99.95 else "%.1f" % total[t], Vector2(x, y + 11), 11, col, HORIZONTAL_ALIGNMENT_RIGHT, num)
+		_text("ATTACK" if t == "dmg" else t.to_upper(), Vector2(x + num + 4, y + 11), 10, KINDS.get(t, PAPER_DARK))
 		y += 14
 	y += 3
 	draw_line(Vector2(x, y), Vector2(r.end.x - 4, y), CELL, 1.0)

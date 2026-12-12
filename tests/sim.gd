@@ -147,14 +147,37 @@ func _initialize() -> void:
 	Rival.new(9).turn()
 	print("a rival turn: %d ms" % (Time.get_ticks_msec() - t0))
 	# Fights end, both ways.
-	# Shapes: sharp hits harder, round shields, loops heal, long freezes, Q is quicker.
+	# What letters do, one kind at a time.
 	var ks := Fight.list(_board("WAX/CUB/FIT/Q.."))
 	var by := {}
 	for k in ks:
 		by[k["key"].substr(0, 3)] = k
-	check(by["WAX"]["dmg"] > by["FIT"]["dmg"], "sharp letters hit harder", str(ks))
-	check(by["CUB"]["guard"] > 0.0 and by["CUB"]["heal"] > 0.0, "round shields, loop heals")
-	check(by["FIT"]["freeze"] > 0.0 and by["WAX"]["freeze"] == 0.0, "long letters freeze, plain ones don't")
+	check(by["WAX"]["dmg"] > by["FIT"]["dmg"], "X hits twice as hard", str(ks))
+	check(by["CUB"]["shield"] > 0.0 and by["CUB"]["heal"] > 0.0, "C shields, B heals")
+	check(by["FIT"]["freeze"] > 0.0 and by["WAX"]["freeze"] == 0.0, "F freezes, A and X don't")
+	check(Letters.main_kind("THE") == "freeze" and Letters.main_kind("AYE") == "double" and Letters.main_kind("AIE") == "plain", "a word's main effect")
+	check(Letters.KIND.size() == 26, "every letter does something")
+	var one := Fight._striker("", "HOE", [])  # tier 2 freeze, first, length x1
+	check(is_equal_approx(one["freeze"], 0.5), "H freezes for half a second", str(one))
+	check(is_equal_approx(Fight._striker("", "THE", [])["freeze"], 0.75 * 1.25), "T and H boost each other")
+	check(is_equal_approx(Fight._striker("", "HOUSE", [])["freeze"], 0.5 * 1.5), "the first letter's effect gets the length bonus")
+	check(is_equal_approx(Fight._striker("", "HOUSE", [])["poison"], 1.0), "a later letter's doesn't")
+	# WAX: W pierces, the rest is cut by defence. One strike, by hand.
+	var pf := Fight.new(_board("WAX"), _board("AT"), 1)
+	check(pf.defence == [3, 2], "defence is the letters in words", str(pf.defence))
+	var wax: Dictionary = pf.strikers[0][0]
+	pf._strike(0, wax)
+	var wants: float = 60.0 - wax["pierce"] - (wax["dmg"] - wax["pierce"]) * 10.0 / 12.0
+	check(wax["pierce"] > 0.0 and is_equal_approx(pf.core[1], wants), "pierce skips defence", str(pf.core[1]))
+	# Poison goes under a shield, and does all its damage in six seconds.
+	var po := Fight.new(_board("IS"), _board("AT"), 1)
+	po.shield[1] = 60.0
+	po._strike(0, po.strikers[0][0])
+	po.strikers = [[], []]
+	var dose := po.poison_left(1)
+	for i in 200:
+		po.step(1.0 / 30.0)
+	check(is_equal_approx(dose, 1.0) and absf(60.0 - po.core[1] - dose) < 0.01 and po.poison[1].is_empty(), "poison skips defence and shield", str(po.core[1]))
 	var lone := Fight.list(_board("Q"))
 	check(lone.size() == 1 and lone[0]["every"] == Fight.EVERY and lone[0]["dmg"] == Letters.TIER["Q"] * Letters.LOOSE, "a lone letter: plain damage")
 	var fz := Fight.new(_board("FIT"), _board("AT"), 1)
