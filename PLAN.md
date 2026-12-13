@@ -131,3 +131,6 @@ assumptions and make a new project"). Replaces Wordmarch (no marching soldiers).
 - My defaults: the whole tile is coloured by what its letter does, everywhere; darker if it's in no word; joins take the colour of the word's main effect (Martin; Letters.main_kind: tiers added up by kind, first letter x length bonus, vowels ignored). The WORDS panel and the fight list name the effects in the same colours. Poison still to come shows green at the end of the health bar. Martin: the WORD COLOURS setting is gone; the menu title uses the letter colours.
 - Martin: poison skips defence as well as shield, and does less: 1 per tier (was 2, cut by defence).
 - Open: rivals still pick words by damage only.
+
+## The spelled word on its tile
+- Martin: a word tile also shows its base word, much smaller. Done as: along the bottom of the tile (board, fight, and while held), as big as fits across; the letter moves up a little and is slightly smaller.

@@ -496,6 +496,7 @@ func _held() -> void:
 		return
 	var arg: Variant = drag["arg"]
 	var l: String
+	var word := ""
 	match drag["action"]:
 		"buy":
 			l = run.shop[arg]
@@ -505,13 +506,15 @@ func _held() -> void:
 			l = run.rack[spell[arg]]
 		"entered":
 			l = run.entered[0]
+			word = run.entered
 		_:
 			l = run.board.cells[arg]
+			word = run.board.source.get(arg, "")
 	var s: float = drag["size"] * 1.15
 	var c := _held_centre(drag)
 	_shape(Rect2(c - Vector2(s, s) * 0.5 + Vector2(3, 7), Vector2(s, s)), Color(INK, 0.45))
 	draw_set_transform(c, sin(clock * 14.0) * 0.06)
-	_tile(Rect2(-s * 0.5, -s * 0.5, s, s), l)
+	_tile(Rect2(-s * 0.5, -s * 0.5, s, s), l, Color.TRANSPARENT, false, word)
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -691,9 +694,10 @@ func _hex_points(c: Vector2, rad: float, bend: float) -> PackedVector2Array:
 	return pts
 
 
+## Condensed: the word a letter was spelled from goes small along the bottom.
 ## A letter tile, in the colour of what it does unless told otherwise, with its price in the corner if asked (the classic shop). A
 ## bend: a band from one of its sides to the other, in fill.
-func _tile(r: Rect2, l: String, fill := Color.TRANSPARENT, corner := false) -> void:
+func _tile(r: Rect2, l: String, fill := Color.TRANSPARENT, corner := false, word := "") -> void:
 	if fill == Color.TRANSPARENT:
 		fill = SPARE if Board.is_bend(l) else KINDS[Letters.KIND[l]]
 	if Board.is_bend(l):
@@ -711,7 +715,16 @@ func _tile(r: Rect2, l: String, fill := Color.TRANSPARENT, corner := false) -> v
 	_shape(r, fill)
 	var size := int(r.size.x * 0.62)
 	var c := r.get_center()
-	_text(l, Vector2(r.position.x, c.y + size * 0.36), size, INK, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	var up := 0.0
+	if word != "":
+		# As big as fits across, up to a quarter of the tile.
+		var wide := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0
+		var ws := int(minf(r.size.x * 0.25, r.size.x * 0.88 / wide))
+		if ws >= 3:
+			size = int(r.size.x * 0.54)
+			up = r.size.x * 0.1
+			_text(word, Vector2(r.position.x, c.y + r.size.x * 0.36), ws, Color(INK, 0.8), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_text(l, Vector2(r.position.x, c.y + size * 0.36 - up), size, INK, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if corner and r.size.x >= 20.0:
 		var cs := maxi(7, int(r.size.x * 0.24))
 		var at := Vector2(c.x + r.size.x * 0.3 - cs, c.y + r.size.x * 0.38) if hex_mode else Vector2(r.end.x - cs - 2, r.end.y - 3)
@@ -828,7 +841,7 @@ func _board(b: Board, o: Vector2, c: float, action := "", side := -1, angle := 0
 		var t: Rect2 = tiles[p]
 		if lit.has(p):
 			_shape(t.grow(2.0 + sin(clock * 8.0)), PICK)
-		_tile(t, b.cells[p], cols[p])
+		_tile(t, b.cells[p], cols[p], false, b.source.get(p, ""))
 		if side >= 0 and fight.is_frozen(side, p):
 			_shape(t, Color(FROST, 0.45))
 		if p == sel_cell:
@@ -1268,7 +1281,7 @@ func _clump(s: int, b: Board, body: Dictionary, ctr: Vector2, c: float, angle: f
 			if Board.is_bend(b.cells[way[q + 1]]):
 				cols[way[q + 1]] = col
 	for p in tiles:
-		_tile(tiles[p], b.cells[p], cols[p])
+		_tile(tiles[p], b.cells[p], cols[p], false, b.source.get(p, ""))
 		if fight.is_frozen(s, p):
 			_shape(tiles[p], Color(FROST, 0.45))
 	hex_tilt = 0.0
